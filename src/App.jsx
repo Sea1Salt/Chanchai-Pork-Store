@@ -1,0 +1,1882 @@
+import React, { useMemo, useState } from "react";
+import {
+  Store,
+  UserRound,
+  LockKeyhole,
+  ArrowRight,
+  Search,
+  Plus,
+  Phone,
+  MapPin,
+  Percent,
+  ReceiptText,
+  Scale,
+  Trash2,
+  Pencil,
+  Calculator,
+  BadgeDollarSign,
+  PackageCheck,
+  ClipboardList,
+  BarChart3,
+  Settings,
+  Printer,
+  FileText,
+  CheckCircle2,
+  Truck,
+  Copy,
+  Save,
+  CalendarDays,
+  XCircle,
+  Menu,
+  X,
+  Crown,
+  ShoppingBasket,
+  Beef,
+} from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
+export default function PorkPOSFrontend() {
+  const defaultSellers = [
+    { id: "S001", name: "พี่ A", role: "Seller", todayOrders: 18, pin: "1234" },
+    { id: "S002", name: "พี่ B", role: "Seller", todayOrders: 12, pin: "5678" },
+    { id: "S003", name: "Admin", role: "Admin", todayOrders: 31, pin: "0000" },
+  ];
+
+  const defaultCustomers = [
+    {
+      id: "C001",
+      name: "คุณแดง",
+      phone: "081-234-5678",
+      address: "ตลาดเช้า ซอย 4",
+      promotion: "ลด 5%",
+      promotionType: "discount_percent",
+      promotionValue: 5,
+      note: "ส่งช่วงเย็น",
+    },
+    {
+      id: "C002",
+      name: "ร้านป้าอร",
+      phone: "089-888-2222",
+      address: "ร้านอาหารปากซอย",
+      promotion: "ลด 20 บาท",
+      promotionType: "discount_amount",
+      promotionValue: 20,
+      note: "รับทุกวันจันทร์",
+    },
+    {
+      id: "C003",
+      name: "คุณบอย",
+      phone: "086-111-4455",
+      address: "หมู่บ้านสวนดี",
+      promotion: "ไม่มีโปร",
+      promotionType: "none",
+      promotionValue: 0,
+      note: "ชอบหมูบด",
+    },
+  ];
+
+  const defaultProducts = [
+    { id: "P001", name: "หมูสามชั้น", price: 180, imageKey: "belly" },
+    { id: "P002", name: "สันคอ", price: 165, imageKey: "neck" },
+    { id: "P003", name: "หมูบด", price: 150, imageKey: "minced" },
+    { id: "P004", name: "ซี่โครง", price: 140, imageKey: "ribs" },
+    { id: "P005", name: "สันนอก", price: 155, imageKey: "loin" },
+    { id: "P006", name: "สะโพก", price: 145, imageKey: "leg" },
+  ];
+
+  const starterOrders = [
+    {
+      orderId: "ORD-20260515-001",
+      time: "09:30",
+      seller: "พี่ A",
+      customerName: "คุณแดง",
+      phone: "081-234-5678",
+      total: 475,
+      paymentStatus: "unpaid",
+      deliveryStatus: "delivered",
+      orderStatus: "active",
+      items: [
+        { productId: "P001", name: "หมูสามชั้น", amount: 300, weight: 1.667, price: 180 },
+        { productId: "P003", name: "หมูบด", amount: 175, weight: 1.167, price: 150 },
+      ],
+    },
+    {
+      orderId: "ORD-20260515-002",
+      time: "10:10",
+      seller: "พี่ B",
+      customerName: "คุณบอย",
+      phone: "086-111-4455",
+      total: 350,
+      paymentStatus: "paid",
+      deliveryStatus: "pending",
+      orderStatus: "active",
+      items: [
+        { productId: "P002", name: "สันคอ", amount: 350, weight: 2.121, price: 165 },
+      ],
+    },
+    {
+      orderId: "ORD-20260515-003",
+      time: "10:35",
+      seller: "พี่ A",
+      customerName: "ขาจร",
+      phone: "-",
+      total: 220,
+      paymentStatus: "paid",
+      deliveryStatus: "pickup",
+      orderStatus: "completed",
+      items: [
+        { productId: "P004", name: "ซี่โครง", amount: 220, weight: 1.571, price: 140 },
+      ],
+    },
+  ];
+
+  const [sellers, setSellers] = useState(defaultSellers);
+  const [page, setPage] = useState("login");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [selectedSeller, setSelectedSeller] = useState("S001");
+  const [pin, setPin] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [showAddSellerModal, setShowAddSellerModal] = useState(false);
+  const [showEditSellerModal, setShowEditSellerModal] = useState(false);
+  const [editingSellerId, setEditingSellerId] = useState(null);
+  const [newSellerName, setNewSellerName] = useState("");
+  const [newSellerPin, setNewSellerPin] = useState("");
+  const [customers, setCustomers] = useState(defaultCustomers);
+  const [showAddCustomerModal, setShowAddCustomerModal] = useState(false);
+  const [showEditCustomerModal, setShowEditCustomerModal] = useState(false);
+  const [editingCustomerId, setEditingCustomerId] = useState(null);
+  const [newCustomerName, setNewCustomerName] = useState("");
+  const [newCustomerPhone, setNewCustomerPhone] = useState("");
+  const [newCustomerPromotion, setNewCustomerPromotion] = useState("");
+  const [customerType, setCustomerType] = useState("walk_in");
+  const [selectedCustomer, setSelectedCustomer] = useState("C001");
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [products, setProducts] = useState(defaultProducts);
+  const [draftPrices, setDraftPrices] = useState(() => {
+    const initial = {};
+    defaultProducts.forEach((product) => {
+      initial[product.id] = String(product.price);
+    });
+    return initial;
+  });
+  const [orderItems, setOrderItems] = useState({
+    P001: "250",
+    P002: "",
+    P003: "120",
+    P004: "",
+    P005: "",
+    P006: "",
+  });
+  const [draftOrderItems, setDraftOrderItems] = useState({
+    P001: "250",
+    P002: "",
+    P003: "120",
+    P004: "",
+    P005: "",
+    P006: "",
+  });
+  const [paymentStatus, setPaymentStatus] = useState("paid");
+  const [deliveryStatus, setDeliveryStatus] = useState("pickup");
+  const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [orderNote, setOrderNote] = useState("");
+  const [orders, setOrders] = useState(starterOrders);
+  const [selectedViewOrderId, setSelectedViewOrderId] = useState(null);
+  const [orderFilter, setOrderFilter] = useState("all");
+  const [orderSearch, setOrderSearch] = useState("");
+
+  const activeSeller = sellers.find((seller) => seller.id === selectedSeller) || sellers[0];
+  const activeCustomer = customers.find((customer) => customer.id === selectedCustomer) || customers[0];
+
+  const selectedProducts = products
+    .map((product) => {
+      const amount = Number(orderItems[product.id] || 0);
+      const weight = amount > 0 && product.price > 0 ? amount / product.price : 0;
+      return { ...product, amount, weight };
+    })
+    .filter((product) => product.amount > 0);
+
+  const subtotal = selectedProducts.reduce((sum, product) => sum + product.amount, 0);
+  const discount = useMemo(() => {
+    if (customerType !== "regular") return 0;
+    if (activeCustomer.promotionType === "discount_percent") return Math.round(subtotal * (activeCustomer.promotionValue / 100));
+    if (activeCustomer.promotionType === "discount_amount") return activeCustomer.promotionValue;
+    return 0;
+  }, [activeCustomer, customerType, subtotal]);
+  const netTotal = Math.max(subtotal - discount, 0);
+
+  const statusStyle = {
+    paid: "bg-[#ECFDF5] text-[#16A34A]",
+    unpaid: "bg-[#FEF2F2] text-[#EF4444]",
+    pickup: "bg-[#EFF6FF] text-[#3B82F6]",
+    pending: "bg-[#FFFBEB] text-[#F59E0B]",
+    delivered: "bg-[#ECFDF5] text-[#16A34A]",
+    completed: "bg-[#ECFDF5] text-[#16A34A]",
+    active: "bg-[#FFFBEB] text-[#F59E0B]",
+    cancelled: "bg-[#F3F4F6] text-[#6B7280]",
+  };
+
+  const statusLabel = {
+    paid: "จ่ายแล้ว",
+    unpaid: "ยังไม่จ่าย",
+    pickup: "รับเอง",
+    pending: "รอจัดส่ง",
+    delivered: "ส่งแล้ว",
+    completed: "สำเร็จแล้ว",
+    active: "ต้องดำเนินการ",
+    cancelled: "ยกเลิก",
+  };
+
+  const appTheme = customerType === "walk_in"
+    ? {
+        primary: "#2563EB",
+        primaryDark: "#1D4ED8",
+        soft: "#EFF6FF",
+        softer: "#DBEAFE",
+        text: "#1E40AF",
+        label: "ขาจร / Walk-in",
+      }
+    : {
+        primary: "#D71920",
+        primaryDark: "#B9151B",
+        soft: "#FFF3F3",
+        softer: "#FFE4E6",
+        text: "#B9151B",
+        label: "ขาประจำ / Regular",
+      };
+
+  const navItems = [
+    { id: "sell", label: "ขายใหม่", icon: ShoppingBasket },
+    { id: "orders", label: "ติดตามบิล", icon: ClipboardList },
+    { id: "prices", label: "ตั้งราคา", icon: Settings },
+    { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+  ];
+
+  const filteredCustomers = customers.filter((customer) => {
+    const query = customerSearch.toLowerCase();
+    return customer.name.toLowerCase().includes(query) || customer.phone.toLowerCase().includes(query) || customer.note.toLowerCase().includes(query);
+  });
+
+  const filteredOrders = orders.filter((order) => {
+    const query = orderSearch.toLowerCase();
+    const matchesSearch =
+      order.orderId.toLowerCase().includes(query) ||
+      order.customerName.toLowerCase().includes(query) ||
+      order.phone.toLowerCase().includes(query) ||
+      order.seller.toLowerCase().includes(query);
+
+    if (!matchesSearch) return false;
+    if (orderFilter === "all") return true;
+    if (orderFilter === "needs_action") return order.orderStatus === "active";
+    if (orderFilter === "completed") return order.orderStatus === "completed";
+    if (orderFilter === "unpaid") return order.paymentStatus === "unpaid";
+    if (orderFilter === "pending") return order.deliveryStatus === "pending";
+    if (orderFilter === "pickup") return order.deliveryStatus === "pickup";
+    if (orderFilter === "delivered") return order.deliveryStatus === "delivered";
+    if (orderFilter === "cancelled") return order.orderStatus === "cancelled";
+    return true;
+  });
+
+  const dashboard = {
+    totalSales: orders.reduce((sum, order) => sum + order.total, 0),
+    paidTotal: orders.filter((order) => order.paymentStatus === "paid").reduce((sum, order) => sum + order.total, 0),
+    unpaidTotal: orders.filter((order) => order.paymentStatus === "unpaid").reduce((sum, order) => sum + order.total, 0),
+    pendingCount: orders.filter((order) => order.deliveryStatus === "pending").length,
+    completedCount: orders.filter((order) => order.orderStatus === "completed").length,
+  };
+
+  const sellerSalesData = sellers.map((seller) => {
+    const sellerOrders = orders.filter((order) => order.seller === seller.name);
+    return {
+      label: seller.name,
+      value: sellerOrders.reduce((sum, order) => sum + order.total, 0),
+      count: sellerOrders.length,
+    };
+  });
+
+  const paymentChartData = [
+    { label: "จ่ายแล้ว", value: dashboard.paidTotal, color: "#16A34A" },
+    { label: "ยังไม่จ่าย", value: dashboard.unpaidTotal, color: "#EF4444" },
+  ];
+
+  const deliveryChartData = [
+    { label: "รับเอง", value: orders.filter((order) => order.deliveryStatus === "pickup").length, color: "#2563EB" },
+    { label: "รอจัดส่ง", value: orders.filter((order) => order.deliveryStatus === "pending").length, color: "#F59E0B" },
+    { label: "ส่งแล้ว", value: orders.filter((order) => order.deliveryStatus === "delivered").length, color: "#16A34A" },
+  ];
+
+  const hourlySalesData = ["09", "10", "11", "12", "13", "14"].map((hour) => ({
+    label: `${hour}:00`,
+    value: orders
+      .filter((order) => String(order.time).startsWith(hour))
+      .reduce((sum, order) => sum + order.total, 0),
+  }));
+
+  const productSalesData = products.map((product) => {
+    const matchingItems = orders.flatMap((order) => order.items || []).filter((item) => item.productId === product.id);
+    return {
+      label: product.name,
+      value: matchingItems.reduce((sum, item) => sum + Number(item.amount || 0), 0),
+      kg: matchingItems.reduce((sum, item) => sum + Number(item.weight || 0), 0),
+    };
+  });
+
+  function getOrderStatus(payment, delivery) {
+    if (payment === "paid" && (delivery === "pickup" || delivery === "delivered")) return "completed";
+    return "active";
+  }
+
+  function markPaid(orderId) {
+    setOrders((current) =>
+      current.map((order) => {
+        if (order.orderId !== orderId) return order;
+        const nextOrder = { ...order, paymentStatus: "paid" };
+        nextOrder.orderStatus = getOrderStatus(nextOrder.paymentStatus, nextOrder.deliveryStatus);
+        return nextOrder;
+      })
+    );
+  }
+
+  function markDelivered(orderId) {
+    setOrders((current) =>
+      current.map((order) => {
+        if (order.orderId !== orderId) return order;
+        const nextOrder = { ...order, deliveryStatus: "delivered" };
+        nextOrder.orderStatus = getOrderStatus(nextOrder.paymentStatus, nextOrder.deliveryStatus);
+        return nextOrder;
+      })
+    );
+  }
+
+  function openSavedOrder(orderId) {
+    setSelectedViewOrderId(orderId);
+  }
+
+  function closeSavedOrder() {
+    setSelectedViewOrderId(null);
+  }
+
+  function updateSavedOrder(orderId) {
+    const paymentInput = document.querySelector(`input[name="edit-payment-${orderId}"]:checked`);
+    const deliveryInput = document.querySelector(`input[name="edit-delivery-${orderId}"]:checked`);
+    const addressInput = document.getElementById(`edit-delivery-address-${orderId}`);
+    const noteInput = document.getElementById(`edit-order-note-${orderId}`);
+
+    setOrders((current) =>
+      current.map((order) => {
+        if (order.orderId !== orderId) return order;
+
+        const nextItems = (order.items || []).map((item) => {
+          const amountInput = document.getElementById(`edit-order-item-${orderId}-${item.productId}`);
+          const cleanAmount = amountInput ? amountInput.value.replace(/[^0-9.]/g, "") : String(item.amount || 0);
+          const amount = Number(cleanAmount || 0);
+          const price = Number(item.price || 0);
+          return {
+            ...item,
+            amount,
+            weight: price > 0 ? amount / price : 0,
+          };
+        });
+
+        const nextPaymentStatus = paymentInput ? paymentInput.value : order.paymentStatus;
+        const nextDeliveryStatus = deliveryInput ? deliveryInput.value : order.deliveryStatus;
+        const nextTotal = nextItems.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+
+        return {
+          ...order,
+          total: nextTotal,
+          paymentStatus: nextPaymentStatus,
+          deliveryStatus: nextDeliveryStatus,
+          orderStatus: getOrderStatus(nextPaymentStatus, nextDeliveryStatus),
+          deliveryAddress: addressInput ? addressInput.value.trim() : order.deliveryAddress,
+          note: noteInput ? noteInput.value.trim() : order.note,
+          items: nextItems,
+        };
+      })
+    );
+
+    setSelectedViewOrderId(null);
+  }
+
+  function handleSellerLogin() {
+    if (!pin.trim()) {
+      setLoginError("กรุณาใส่รหัส PIN ก่อนเข้าใช้งาน");
+      return;
+    }
+
+    if (pin !== activeSeller.pin) {
+      setLoginError("รหัส PIN ไม่ถูกต้อง");
+      return;
+    }
+
+    setLoginError("");
+    setPin("");
+    setPage("sell");
+  }
+
+  function addSeller() {
+    if (!newSellerName.trim() || !newSellerPin.trim()) {
+      setLoginError("กรุณากรอกชื่อและรหัสของผู้ขายใหม่ให้ครบ");
+      return;
+    }
+
+    const nextIndex = sellers.length + 1;
+    const newSeller = {
+      id: `S${String(nextIndex).padStart(3, "0")}`,
+      name: newSellerName.trim(),
+      role: "Seller",
+      todayOrders: 0,
+      pin: newSellerPin.trim(),
+    };
+
+    setSellers((current) => [...current, newSeller]);
+    setSelectedSeller(newSeller.id);
+    setNewSellerName("");
+    setNewSellerPin("");
+    setShowAddSellerModal(false);
+    setLoginError("");
+  }
+
+  function deleteSeller(sellerId) {
+    if (sellers.length <= 1) {
+      setLoginError("ต้องมีผู้ขายอย่างน้อย 1 คน");
+      return;
+    }
+
+    setSellers((current) => current.filter((seller) => seller.id !== sellerId));
+
+    if (selectedSeller === sellerId) {
+      const nextSeller = sellers.find((seller) => seller.id !== sellerId);
+      if (nextSeller) setSelectedSeller(nextSeller.id);
+    }
+
+    setPin("");
+    setLoginError("");
+  }
+
+  function openEditSeller(seller) {
+    setEditingSellerId(seller.id);
+    setShowEditSellerModal(true);
+    setLoginError("");
+  }
+
+  function updateSeller() {
+    const nameInput = document.getElementById("edit-seller-name");
+    const pinInput = document.getElementById("edit-seller-pin");
+
+    const nextName = nameInput ? nameInput.value.trim() : "";
+    const nextPin = pinInput ? pinInput.value.trim() : "";
+
+    if (!nextName || !nextPin || !editingSellerId) {
+      setLoginError("กรุณากรอกชื่อและรหัสให้ครบก่อนบันทึก");
+      return;
+    }
+
+    setSellers((current) =>
+      current.map((seller) =>
+        seller.id === editingSellerId
+          ? { ...seller, name: nextName, pin: nextPin }
+          : seller
+      )
+    );
+
+    setShowEditSellerModal(false);
+    setEditingSellerId(null);
+    setPin("");
+    setLoginError("");
+  }
+
+  function addRegularCustomer() {
+    const nameInput = document.getElementById("new-customer-name");
+    const phoneInput = document.getElementById("new-customer-phone");
+    const promotionInput = document.getElementById("new-customer-promotion");
+
+    const customerNameValue = nameInput ? nameInput.value.trim() : newCustomerName.trim();
+    const customerPhoneValue = phoneInput ? phoneInput.value.trim() : newCustomerPhone.trim();
+    const customerPromotionValue = promotionInput ? promotionInput.value.trim() : newCustomerPromotion.trim();
+
+    if (!customerNameValue || !customerPhoneValue) {
+      return;
+    }
+
+    const nextIndex = customers.length + 1;
+    const promotionText = customerPromotionValue || "ไม่มีโปร";
+    const matchedNumber = promotionText.match(/[0-9]+/);
+    const newCustomer = {
+      id: `C${String(nextIndex).padStart(3, "0")}`,
+      name: customerNameValue,
+      phone: customerPhoneValue,
+      address: "-",
+      promotion: promotionText,
+      promotionType: promotionText.includes("%") ? "discount_percent" : promotionText.includes("บาท") ? "discount_amount" : "none",
+      promotionValue: Number(matchedNumber ? matchedNumber[0] : 0),
+      note: "ลูกค้าใหม่",
+    };
+
+    setCustomers((current) => [...current, newCustomer]);
+    setSelectedCustomer(newCustomer.id);
+    setCustomerType("regular");
+    setNewCustomerName("");
+    setNewCustomerPhone("");
+    setNewCustomerPromotion("");
+    setShowAddCustomerModal(false);
+  }
+
+  function deleteRegularCustomer(customerId) {
+    if (customers.length <= 1) {
+      return;
+    }
+
+    setCustomers((current) => current.filter((customer) => customer.id !== customerId));
+
+    if (selectedCustomer === customerId) {
+      const nextCustomer = customers.find((customer) => customer.id !== customerId);
+      if (nextCustomer) setSelectedCustomer(nextCustomer.id);
+    }
+  }
+
+  function openEditRegularCustomer(customer) {
+    setEditingCustomerId(customer.id);
+    setShowEditCustomerModal(true);
+  }
+
+  function updateRegularCustomer() {
+    const nameInput = document.getElementById("edit-customer-name");
+    const phoneInput = document.getElementById("edit-customer-phone");
+    const promotionInput = document.getElementById("edit-customer-promotion");
+
+    const nextName = nameInput ? nameInput.value.trim() : "";
+    const nextPhone = phoneInput ? phoneInput.value.trim() : "";
+    const nextPromotion = promotionInput ? promotionInput.value.trim() : "ไม่มีโปร";
+
+    if (!nextName || !nextPhone || !editingCustomerId) {
+      return;
+    }
+
+    const matchedNumber = nextPromotion.match(/[0-9]+/);
+
+    setCustomers((current) =>
+      current.map((customer) =>
+        customer.id === editingCustomerId
+          ? {
+              ...customer,
+              name: nextName,
+              phone: nextPhone,
+              promotion: nextPromotion || "ไม่มีโปร",
+              promotionType: nextPromotion.includes("%") ? "discount_percent" : nextPromotion.includes("บาท") ? "discount_amount" : "none",
+              promotionValue: Number(matchedNumber ? matchedNumber[0] : 0),
+            }
+          : customer
+      )
+    );
+
+    setShowEditCustomerModal(false);
+    setEditingCustomerId(null);
+  }
+
+  function saveMockOrder() {
+    const deliveryAddressInput = document.getElementById("checkout-delivery-address");
+    const orderNoteInput = document.getElementById("checkout-order-note");
+    const finalDeliveryAddress = deliveryAddressInput ? deliveryAddressInput.value.trim() : deliveryAddress;
+    const finalOrderNote = orderNoteInput ? orderNoteInput.value.trim() : orderNote;
+
+    const newOrder = {
+      orderId: `ORD-20260515-${String(orders.length + 1).padStart(3, "0")}`,
+      time: "ตอนนี้",
+      seller: activeSeller.name,
+      customerName: customerType === "regular" ? activeCustomer.name : "ขาจร",
+      phone: customerType === "regular" ? activeCustomer.phone : "-",
+      total: netTotal,
+      paymentStatus,
+      deliveryStatus,
+      orderStatus: getOrderStatus(paymentStatus, deliveryStatus),
+      deliveryAddress: finalDeliveryAddress,
+      note: finalOrderNote,
+      items: selectedProducts.map((product) => ({
+        productId: product.id,
+        name: product.name,
+        amount: product.amount,
+        weight: product.weight,
+        price: product.price,
+      })),
+    };
+    setOrders((current) => [newOrder, ...current]);
+    setPage("orders");
+  }
+
+  function updateProductPrice(productId) {
+    const rawValue = draftPrices[productId] || "";
+    const nextPrice = Number(rawValue || 0);
+    setProducts((current) => current.map((product) => (product.id === productId ? { ...product, price: nextPrice } : product)));
+  }
+
+  function saveAllDraftPrices() {
+    setProducts((current) =>
+      current.map((product) => ({
+        ...product,
+        price: Number(draftPrices[product.id] || product.price || 0),
+      }))
+    );
+  }
+
+  function copyLastWeekPrices() {
+    setProducts(defaultProducts);
+    const nextDraftPrices = {};
+    defaultProducts.forEach((product) => {
+      nextDraftPrices[product.id] = String(product.price);
+    });
+    setDraftPrices(nextDraftPrices);
+  }
+
+  function StatusBadge({ value }) {
+    return <span className={`inline-flex rounded-full px-3 py-1 text-xs font-extrabold ${statusStyle[value] || "bg-gray-100 text-gray-600"}`}>{statusLabel[value] || value}</span>;
+  }
+
+  function MeatImage({ type = "belly", label = "PORK", className = "" }) {
+    const themeMap = {
+      belly: { text: "PORK BELLY", bg1: "#fff6ef", bg2: "#ffe1d6", main: "#d71920", light: "#fff1e8" },
+      neck: { text: "PORK NECK", bg1: "#f7f7f7", bg2: "#ffe8e1", main: "#b9151b", light: "#ffe9df" },
+      minced: { text: "MINCED PORK", bg1: "#fff8f0", bg2: "#ffd8d0", main: "#d71920", light: "#ffb0a8" },
+      ribs: { text: "PORK RIBS", bg1: "#fafafa", bg2: "#ffe5dd", main: "#c9161d", light: "#fff0e8" },
+      loin: { text: "PORK LOIN", bg1: "#ffffff", bg2: "#ffe5df", main: "#d71920", light: "#ffcabf" },
+      leg: { text: "PORK LEG", bg1: "#f9f9f9", bg2: "#ffded8", main: "#c9161d", light: "#fff1e8" },
+    };
+    const t = themeMap[type] || themeMap.belly;
+
+    return (
+      <svg viewBox="0 0 900 600" className={`h-full w-full ${className}`} role="img" aria-label={label}>
+        <defs>
+          <linearGradient id={`bg-${type}`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor={t.bg1} />
+            <stop offset="1" stopColor={t.bg2} />
+          </linearGradient>
+          <linearGradient id={`meat-${type}`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#ffaaa3" />
+            <stop offset="1" stopColor={t.main} />
+          </linearGradient>
+        </defs>
+        <rect width="900" height="600" fill={`url(#bg-${type})`} />
+        <circle cx="735" cy="105" r="130" fill="#ffd0c2" opacity="0.45" />
+        <circle cx="125" cy="485" r="150" fill="#ffffff" opacity="0.65" />
+        {type === "minced" ? (
+          <g>
+            <ellipse cx="455" cy="330" rx="285" ry="150" fill="#ffffff" opacity="0.8" />
+            {[335, 405, 470, 545, 575, 495, 420, 345, 285, 635].map((cx, index) => (
+              <circle key={cx} cx={cx} cy={[260, 225, 265, 235, 315, 350, 330, 345, 310, 280][index]} r={[42, 35, 45, 38, 46, 39, 44, 34, 33, 30][index]} fill={t.main} opacity="0.92" />
+            ))}
+            {[360, 446, 540, 520].map((cx, index) => (
+              <circle key={cx} cx={cx} cy={[245, 286, 249, 340][index]} r={[16, 14, 15, 13][index]} fill={t.light} opacity="0.95" />
+            ))}
+          </g>
+        ) : type === "ribs" ? (
+          <g transform="translate(180 140)">
+            <path d="M70 90 C185 25 350 20 500 88 C548 110 552 180 505 207 C350 296 175 285 70 210 C25 178 25 115 70 90Z" fill={`url(#meat-${type})`} />
+            <g stroke={t.light} strokeWidth="30" strokeLinecap="round" opacity="0.93" fill="none">
+              <path d="M140 105 C165 145 166 194 137 226" />
+              <path d="M230 76 C260 130 258 213 216 250" />
+              <path d="M330 72 C365 132 354 220 303 260" />
+              <path d="M430 100 C454 150 445 205 405 235" />
+            </g>
+          </g>
+        ) : type === "loin" ? (
+          <g transform="translate(160 155)">
+            <ellipse cx="300" cy="150" rx="290" ry="128" fill={`url(#meat-${type})`} />
+            <ellipse cx="300" cy="150" rx="210" ry="82" fill={t.light} opacity="0.88" />
+            <ellipse cx="300" cy="150" rx="130" ry="48" fill={t.main} opacity="0.45" />
+            <path d="M80 128 C210 65 390 65 520 126" fill="none" stroke="#fff3ec" strokeWidth="22" strokeLinecap="round" opacity="0.9" />
+          </g>
+        ) : type === "leg" ? (
+          <g transform="translate(210 130) rotate(-10 230 175)">
+            <path d="M80 170 C60 80 135 35 235 58 C315 76 355 135 410 150 C482 170 515 234 476 292 C420 376 282 374 178 328 C110 298 92 235 80 170Z" fill={`url(#meat-${type})`} />
+            <path d="M365 147 C445 98 525 102 548 154 C570 205 522 255 452 252" fill="none" stroke={t.light} strokeWidth="45" strokeLinecap="round" />
+            <circle cx="250" cy="195" r="75" fill="#ffcabf" opacity="0.8" />
+          </g>
+        ) : (
+          <g transform="translate(145 115) rotate(-7 305 180)">
+            <rect x="0" y="55" width="610" height="305" rx="72" fill="#f6b6a8" />
+            <path d="M45 125 C140 65 250 145 350 92 C455 37 540 82 600 130 L600 265 C510 315 415 235 318 292 C218 350 114 275 45 325 Z" fill={`url(#meat-${type})`} />
+            <path d="M35 205 C135 138 230 230 342 166 C455 101 535 165 606 205" fill="none" stroke={t.light} strokeWidth="34" strokeLinecap="round" opacity="0.9" />
+            <path d="M62 288 C164 225 260 315 365 250 C470 185 535 245 592 286" fill="none" stroke={t.light} strokeWidth="26" strokeLinecap="round" opacity="0.85" />
+          </g>
+        )}
+        <text x="64" y="86" fontFamily="Arial, sans-serif" fontSize="34" fontWeight="800" fill="#d71920">
+          {t.text}
+        </text>
+      </svg>
+    );
+  }
+
+  function AppHeader() {
+    return (
+      <>
+        <div className="hidden border-b border-[#ECECEC] bg-[#F7F7F7] md:block">
+          <div className="mx-auto flex max-w-7xl items-center justify-end gap-6 px-4 py-2 text-[11px] font-bold uppercase tracking-wide text-[#888] md:px-8">
+            <span>Call us: 099-999-9999</span>
+            <span>Email: porkpos@example.com</span>
+            <span>Open: 05:00 - 18:00</span>
+          </div>
+        </div>
+
+        <header className="sticky top-0 z-40 border-b border-[#ECECEC] bg-white/95 shadow-sm backdrop-blur">
+          <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 md:px-8">
+            <button onClick={() => setPage("customerType")} className="flex items-center gap-3 text-left">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#D71920] text-white shadow-sm">
+                <Beef size={22} />
+              </div>
+              <div>
+                <h1 className="text-lg font-black leading-tight text-[#D71920]">Sample Logo</h1>
+                <p className="text-[11px] font-bold uppercase tracking-wide text-[#999]">Fresh Meat POS</p>
+              </div>
+            </button>
+
+            <nav className="hidden items-center gap-7 text-xs font-black uppercase tracking-wide md:flex">
+              {navItems.map((item) => {
+                const active = page === item.id || (item.id === "sell" && ["sell", "checkout"].includes(page));
+                return (
+                  <button key={item.id} onClick={() => setPage(item.id)} className={active ? "text-[#D71920]" : "text-[#555] hover:text-[#D71920]"}>
+                    {item.label}
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="hidden items-center gap-3 md:flex">
+              <div className="rounded-full bg-[#F7F7F7] px-4 py-2 text-xs font-bold text-[#777]">
+                Seller: <span className="text-[#222]">{activeSeller.name}</span>
+              </div>
+              <button onClick={() => setPage("login")} className="rounded-full border border-[#E5E5E5] px-4 py-2 text-xs font-black uppercase text-[#555] hover:border-[#D71920] hover:text-[#D71920]">
+                Switch
+              </button>
+            </div>
+
+            <button onClick={() => setMobileNavOpen(true)} className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F7F7F7] text-[#555] md:hidden">
+              <Menu size={22} />
+            </button>
+          </div>
+        </header>
+      </>
+    );
+  }
+
+  function AppShell({ children }) {
+    return (
+      <main className="min-h-screen bg-[#F8F8F8] text-[#222]">
+        <AppHeader />
+
+        {mobileNavOpen && (
+          <div className="fixed inset-0 z-50 bg-black/40 md:hidden">
+            <div className="ml-auto h-full w-[82%] max-w-sm rounded-l-3xl bg-white p-5 shadow-2xl">
+              <div className="mb-5 flex items-center justify-between">
+                <p className="text-lg font-bold">เมนู</p>
+                <button onClick={() => setMobileNavOpen(false)} className="rounded-full bg-gray-100 p-2">
+                  <X size={20} />
+                </button>
+              </div>
+              <div className="grid gap-3">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button key={item.id} onClick={() => { setPage(item.id); setMobileNavOpen(false); }} className="flex items-center gap-3 rounded-2xl bg-[#F7F7F7] p-4 text-left font-bold">
+                      <Icon size={20} />
+                      {item.label}
+                    </button>
+                  );
+                })}
+                <button onClick={() => { setPage("login"); setMobileNavOpen(false); }} className="flex items-center gap-3 rounded-2xl bg-[#FEF2F2] p-4 text-left font-bold text-[#D71920]">
+                  <UserRound size={20} />
+                  เปลี่ยนผู้ขาย
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="mx-auto max-w-7xl px-4 py-6 md:px-8 md:py-8">{children}</div>
+      </main>
+    );
+  }
+
+  if (page === "login") {
+    return (
+      <main className="min-h-screen bg-white text-[#222]">
+        <AppHeader />
+        <section className="relative h-[520px] overflow-hidden rounded-b-[2rem]">
+          <MeatImage type="belly" label="fresh pork hero" />
+          <div className="absolute inset-0 bg-black/50" />
+          <div className="absolute inset-0 mx-auto flex max-w-7xl items-center px-4 md:px-8">
+            <div className="max-w-2xl text-white">
+              <p className="mb-3 text-sm font-black uppercase tracking-[0.25em] text-[#FFB4B4]">Products & Services</p>
+              <h2 className="text-5xl font-black uppercase leading-tight md:text-7xl">Fresh Pork POS</h2>
+              <p className="mt-5 max-w-xl text-lg leading-8 text-white/85">ระบบขายหมูหน้าร้าน กรอกจำนวนเงินแล้วคำนวณกิโลอัตโนมัติ พร้อมติดตามบิล จ่ายเงิน และจัดส่ง</p>
+            </div>
+          </div>
+        </section>
+
+        <section className="mx-auto grid max-w-7xl gap-8 px-4 py-10 md:px-8 lg:grid-cols-[1fr_420px]">
+          <div>
+            <p className="text-sm font-black uppercase tracking-[0.25em] text-[#D71920]">Classic butcher style</p>
+            <h1 className="mt-3 text-4xl font-black uppercase leading-tight md:text-5xl">Clean shop system for daily pork sales</h1>
+            <p className="mt-4 max-w-2xl leading-7 text-[#666]">หน้าตาแนวเว็บร้านเนื้อแบบ reference: ขาว เทา แดง ภาพใหญ่ ปุ่มชัด ใช้งานเร็ว และยังคงเป็น POS สำหรับหน้าร้าน</p>
+            <div className="mt-8 grid gap-4 md:grid-cols-3">
+              <div className="rounded-2xl border bg-white p-5"><Scale className="mb-3 text-[#D71920]" /><b>Auto Kg</b><p className="mt-2 text-sm text-[#666]">กรอกเงินแล้วคำนวณกิโล</p></div>
+              <div className="rounded-2xl border bg-white p-5"><Printer className="mb-3 text-[#D71920]" /><b>Print Bill</b><p className="mt-2 text-sm text-[#666]">ออก PDF และพิมพ์บิล</p></div>
+              <div className="rounded-2xl border bg-white p-5"><Truck className="mb-3 text-[#D71920]" /><b>Delivery</b><p className="mt-2 text-sm text-[#666]">ติดตาม pickup/pending/delivered</p></div>
+            </div>
+          </div>
+
+          <Card className="rounded-3xl border shadow-xl">
+            <CardContent className="p-6">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-2xl font-black uppercase">Seller Login</h3>
+                  <p className="mt-1 text-sm text-[#777]">เลือกผู้ขายแล้วใส่ PIN</p>
+                </div>
+                <button
+                  onClick={() => {
+                    setShowAddSellerModal(true);
+                    setLoginError("");
+                  }}
+                  className="flex h-11 w-11 items-center justify-center rounded-full border border-[#ECECEC] bg-white text-[#D71920] shadow-sm transition hover:border-[#D71920] hover:bg-[#FFF3F3]"
+                  aria-label="Add seller"
+                >
+                  <Plus size={22} />
+                </button>
+              </div>
+              <div className="mt-6 space-y-3">
+                {sellers.map((seller) => {
+                  const active = selectedSeller === seller.id;
+                  return (
+                    <button
+                      key={seller.id}
+                      onClick={() => {
+                        setSelectedSeller(seller.id);
+                        setLoginError("");
+                      }}
+                      className={`flex w-full items-center justify-between rounded-2xl border p-4 text-left ${active ? "border-[#D71920] bg-[#FFF3F3]" : "border-[#ECECEC] bg-white"}`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className={`flex h-11 w-11 items-center justify-center rounded-full ${active ? "bg-[#D71920] text-white" : "bg-[#F3F3F3] text-[#777]"}`}>
+                          <UserRound size={21} />
+                        </div>
+                        <div>
+                          <p className="font-black">{seller.name}</p>
+                          <p className="text-xs text-[#777]">{seller.role} · {seller.todayOrders} บิลวันนี้</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openEditSeller(seller);
+                          }}
+                          className="flex h-7 w-7 items-center justify-center rounded-full bg-[#F7F7F7] text-[#666] transition hover:bg-[#EFEFEF]"
+                          aria-label={`Edit ${seller.name}`}
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            deleteSeller(seller.id);
+                          }}
+                          className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FEF2F2] text-[#EF4444] transition hover:bg-[#FEE2E2]"
+                          aria-label={`Delete ${seller.name}`}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                        <div className={`h-4 w-4 rounded-full border-2 ${active ? "border-[#D71920] bg-[#D71920]" : "border-gray-300"}`} />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-5 space-y-2">
+                <label className="text-sm font-black uppercase">PIN</label>
+                <div className="relative">
+                  <LockKeyhole className="absolute left-4 top-1/2 -translate-y-1/2 text-[#777]" size={18} />
+                  <Input
+                    value={pin}
+                    onChange={(event) => {
+                      setPin(event.target.value);
+                      setLoginError("");
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") handleSellerLogin();
+                    }}
+                    type="password"
+                    placeholder="ใส่รหัสผู้ขาย"
+                    className="h-12 rounded-2xl border-[#DDD] pl-11 focus-visible:ring-[#D71920]"
+                  />
+                </div>
+              </div>
+
+              {loginError && (
+                <div className="mt-4 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm font-bold text-[#EF4444]">
+                  {loginError}
+                </div>
+              )}
+
+              <Button onClick={handleSellerLogin} className="mt-6 h-12 w-full rounded-2xl bg-[#D71920] font-black uppercase hover:bg-[#B9151B]">
+                Enter as {activeSeller.name} <ArrowRight className="ml-2" size={18} />
+              </Button>
+            </CardContent>
+          </Card>
+        </section>
+
+        {showAddSellerModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+            <Card className="w-full max-w-md rounded-3xl border bg-white shadow-2xl">
+              <CardContent className="p-6">
+                <div className="mb-5 flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-2xl font-black uppercase">Add Seller</h3>
+                    <p className="mt-1 text-sm text-[#777]">กรอกชื่อและรหัส PIN ของผู้ขายใหม่</p>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setShowAddSellerModal(false);
+                      setNewSellerName("");
+                      setNewSellerPin("");
+                    }}
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F7F7F7] text-[#777]"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+
+                <div className="space-y-4">
+                  <div>
+                    <label className="text-sm font-black uppercase">ชื่อผู้ขาย</label>
+                    <Input
+                      value={newSellerName}
+                      onChange={(event) => setNewSellerName(event.target.value)}
+                      placeholder="เช่น พี่ C"
+                      className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-black uppercase">รหัส PIN</label>
+                    <Input
+                      value={newSellerPin}
+                      onChange={(event) => setNewSellerPin(event.target.value.replace(/[^0-9]/g, ""))}
+                      placeholder="เช่น 2468"
+                      type="password"
+                      className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-6 grid grid-cols-2 gap-3">
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setShowAddSellerModal(false);
+                      setNewSellerName("");
+                      setNewSellerPin("");
+                    }}
+                    className="h-12 rounded-2xl font-black"
+                  >
+                    ยกเลิก
+                  </Button>
+                  <Button onClick={addSeller} className="h-12 rounded-2xl bg-[#D71920] font-black hover:bg-[#B9151B]">
+                    เพิ่มผู้ขาย
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {showEditSellerModal && (() => {
+          const editingSeller = sellers.find((seller) => seller.id === editingSellerId);
+          if (!editingSeller) return null;
+
+          return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+              <Card className="w-full max-w-md rounded-3xl border bg-white shadow-2xl">
+                <CardContent className="p-6">
+                  <div className="mb-5 flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-2xl font-black uppercase">Edit Seller</h3>
+                      <p className="mt-1 text-sm text-[#777]">แก้ชื่อและรหัส PIN ของผู้ขาย</p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setShowEditSellerModal(false);
+                        setEditingSellerId(null);
+                      }}
+                      className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F7F7F7] text-[#777]"
+                    >
+                      <X size={20} />
+                    </button>
+                  </div>
+
+                  <div className="space-y-4">
+                    <div>
+                      <label className="text-sm font-black uppercase">ชื่อผู้ขาย</label>
+                      <Input
+                        id="edit-seller-name"
+                        defaultValue={editingSeller.name}
+                        placeholder="เช่น พี่ A"
+                        className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-sm font-black uppercase">รหัส PIN</label>
+                      <Input
+                        id="edit-seller-pin"
+                        defaultValue={editingSeller.pin}
+                        placeholder="เช่น 1234"
+                        type="password"
+                        className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mt-6 grid grid-cols-2 gap-3">
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setShowEditSellerModal(false);
+                        setEditingSellerId(null);
+                      }}
+                      className="h-12 rounded-2xl font-black"
+                    >
+                      ยกเลิก
+                    </Button>
+                    <Button onClick={updateSeller} className="h-12 rounded-2xl bg-[#D71920] font-black hover:bg-[#B9151B]">
+                      บันทึกแก้ไข
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          );
+        })()}
+      </main>
+    );
+  }
+
+  if (page === "customerType") {
+    return (
+      <AppShell>
+        <PageTitle title="เลือกลูกค้า" subtitle="เลือกประเภทลูกค้าก่อนเปิดบิล" />
+        <div className="grid gap-6 lg:grid-cols-2">
+          <button onClick={() => { setCustomerType("walk_in"); setPage("sell"); }} className="group overflow-hidden rounded-3xl bg-white text-left shadow-sm transition hover:-translate-y-1 hover:shadow-xl">
+            <div className="relative h-72 overflow-hidden">
+              <MeatImage type="neck" label="walk in" />
+              <div className="absolute inset-0 bg-black/45" />
+              <div className="absolute bottom-7 left-7 text-white">
+                <ShoppingBasket size={34} />
+                <h3 className="mt-3 text-4xl font-black uppercase">Walk-in</h3>
+                <p className="mt-2 text-white/85">ขาจร ซื้อเร็ว ไม่ต้องสร้างโปรไฟล์</p>
+              </div>
+            </div>
+            <div className="p-6"><Button className="h-12 w-full rounded-2xl bg-[#2563EB] font-black uppercase hover:bg-[#1D4ED8]">ไปหน้าเลือกสินค้า</Button></div>
+          </button>
+
+          <button onClick={() => { setCustomerType("regular"); setPage("customerProfile"); }} className="group overflow-hidden rounded-3xl bg-white text-left shadow-sm transition hover:-translate-y-1 hover:shadow-xl">
+            <div className="relative h-72 overflow-hidden">
+              <MeatImage type="belly" label="regular" />
+              <div className="absolute inset-0 bg-black/45" />
+              <div className="absolute bottom-7 left-7 text-white">
+                <Crown size={34} />
+                <h3 className="mt-3 text-4xl font-black uppercase">Regular</h3>
+                <p className="mt-2 text-white/85">ขาประจำ ค้นหาลูกค้า ใช้โปรโมชัน</p>
+              </div>
+            </div>
+            <div className="p-6"><Button className="h-12 w-full rounded-2xl bg-[#D71920] font-black uppercase hover:bg-[#B9151B]">เลือกลูกค้าขาประจำ</Button></div>
+          </button>
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (page === "customerProfile") {
+    return (
+      <AppShell>
+        <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <PageTitle title="ลูกค้าขาประจำ" subtitle="ค้นหา เลือก หรือเพิ่มลูกค้าใหม่" compact />
+          <Button className="h-12 rounded-2xl bg-[#D71920] font-black uppercase hover:bg-[#B9151B]"><Plus size={18} className="mr-2" />เพิ่มลูกค้าใหม่</Button>
+        </div>
+
+        <Card className="mb-6 rounded-3xl border shadow-sm"><CardContent className="p-5"><div className="relative"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-[#777]" size={19} /><Input value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} placeholder="ค้นหาจากชื่อ เบอร์ หรือหมายเหตุ" className="h-12 rounded-2xl border-[#DDD] pl-12 focus-visible:ring-[#D71920]" /></div></CardContent></Card>
+
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {filteredCustomers.map((customer) => {
+            const active = selectedCustomer === customer.id;
+            return (
+              <button key={customer.id} onClick={() => setSelectedCustomer(customer.id)} className={`rounded-3xl border bg-white p-5 text-left shadow-sm transition hover:-translate-y-1 hover:shadow-lg ${active ? "border-[#D71920]" : "border-[#ECECEC]"}`}>
+                <div className="mb-4 flex items-start justify-between"><div><h3 className="text-xl font-black">{customer.name}</h3><p className="mt-1 flex items-center gap-2 text-sm text-[#777]"><Phone size={14} />{customer.phone}</p></div>{active && <CheckCircle2 className="text-[#D71920]" />}</div>
+                <p className="mb-2 flex items-center gap-2 text-sm text-[#777]"><MapPin size={14} />{customer.address}</p>
+                <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-[#FFF3F3] px-3 py-1 text-sm font-bold text-[#D71920]"><Percent size={14} />{customer.promotion}</div>
+                <p className="rounded-2xl bg-[#F7F7F7] p-3 text-sm text-[#777]">{customer.note}</p>
+                <Button onClick={() => setPage("sell")} className="mt-4 h-11 w-full rounded-2xl bg-[#D71920] font-black uppercase hover:bg-[#B9151B]">ใช้ลูกค้านี้</Button>
+              </button>
+            );
+          })}
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (page === "sell") {
+    return (
+      <AppShell>
+        <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <PageTitle title="เลือกสินค้า / เปิดบิล" subtitle={`ผู้ขาย: ${activeSeller.name} · ลูกค้า: ${customerType === "regular" ? activeCustomer.name : "ขาจร"}`} compact />
+          <div className="rounded-2xl bg-white px-4 py-2 text-sm font-bold text-[#777] shadow-sm"><Scale size={16} className="mr-2 inline" />กรอกให้เสร็จ แล้วกดบันทึกรายการ</div>
+        </div>
+
+        <Card className="mb-6 rounded-3xl border bg-white shadow-sm">
+          <CardContent className="p-5">
+            <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr] lg:items-stretch">
+              <div className="flex h-full flex-col">
+                <p className="mb-3 text-sm font-black uppercase tracking-[0.18em] text-[#777]">Customer Type</p>
+                <div className="grid flex-1 gap-3 sm:grid-cols-2">
+                  <button
+                    onClick={() => setCustomerType("walk_in")}
+                    className={`min-h-[172px] rounded-2xl border p-4 text-left transition ${customerType === "walk_in" ? "border-[#2563EB] bg-[#EFF6FF] text-[#1E40AF] shadow-sm" : "border-[#ECECEC] bg-white text-[#555]"}`}
+                  >
+                    <ShoppingBasket size={24} />
+                    <p className="mt-2 text-xl font-black">ขาจร</p>
+                    <p className="text-sm">สีฟ้า เห็นง่าย ใช้ขายเร็ว</p>
+                  </button>
+                  <button
+                    onClick={() => setCustomerType("regular")}
+                    className={`min-h-[172px] rounded-2xl border p-4 text-left transition ${customerType === "regular" ? "border-[#D71920] bg-[#FFF3F3] text-[#B9151B] shadow-sm" : "border-[#ECECEC] bg-white text-[#555]"}`}
+                  >
+                    <Crown size={24} />
+                    <p className="mt-2 text-xl font-black">ขาประจำ</p>
+                    <p className="text-sm">เลือกลูกค้าและใช้โปรโมชัน</p>
+                  </button>
+                </div>
+              </div>
+
+              {customerType === "regular" ? (
+                <div className="flex h-full flex-col">
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <p className="text-sm font-black uppercase tracking-[0.18em] text-[#777]">Regular Customer</p>
+                    <button
+                      onClick={() => setShowAddCustomerModal(true)}
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FFF3F3] text-[#D71920] transition hover:bg-[#FFE4E6]"
+                      aria-label="Add regular customer"
+                    >
+                      <Plus size={19} />
+                    </button>
+                  </div>
+                  <div className="flex min-h-[172px] flex-1 flex-col justify-center rounded-2xl bg-[#F7F7F7] p-4">
+                    <div className="relative mb-3">
+                      <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-[#777]" size={18} />
+                      <Input value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} placeholder="ค้นหาลูกค้าขาประจำ" className="h-12 rounded-2xl border-[#DDD] bg-white pl-11 focus-visible:ring-[#D71920]" />
+                    </div>
+                    <div className="grid gap-2 md:grid-cols-3">
+                      {filteredCustomers.slice(0, 3).map((customer) => {
+                        const active = selectedCustomer === customer.id;
+                        return (
+                          <button key={customer.id} onClick={() => setSelectedCustomer(customer.id)} className={`rounded-2xl border p-3 text-left ${active ? "border-[#D71920] bg-white text-[#B9151B]" : "border-transparent bg-white text-[#555]"}`}>
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <p className="font-black">{customer.name}</p>
+                                <p className="text-xs text-[#777]">{customer.phone}</p>
+                                <p className="mt-1 text-xs font-bold text-[#D71920]">{customer.promotion}</p>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    openEditRegularCustomer(customer);
+                                  }}
+                                  className="flex h-7 w-7 items-center justify-center rounded-full bg-[#F7F7F7] text-[#666] transition hover:bg-[#EFEFEF]"
+                                  aria-label={`Edit ${customer.name}`}
+                                >
+                                  <Pencil size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    deleteRegularCustomer(customer.id);
+                                  }}
+                                  className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FEF2F2] text-[#EF4444] transition hover:bg-[#FEE2E2]"
+                                  aria-label={`Delete ${customer.name}`}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex h-full flex-col">
+                  <p className="mb-3 text-sm font-black uppercase tracking-[0.18em] text-[#777]">Current Mode</p>
+                  <div className="flex min-h-[172px] flex-1 flex-col justify-center rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF] p-5 text-[#1E40AF]">
+                  <p className="text-sm font-black uppercase tracking-[0.18em]">Walk-in Mode</p>
+                  <h3 className="mt-2 text-2xl font-black">โหมดขาจรสีฟ้า</h3>
+                  <p className="mt-1 text-sm">หน้าเลือกหมูและปุ่มหลักจะเปลี่ยนเป็นสีฟ้า เพื่อให้ผู้ใหญ่ดูง่ายและแยกจากขาประจำชัดเจน</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        {showAddCustomerModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+            <Card className="w-full max-w-md rounded-3xl border bg-white shadow-2xl">
+              <CardContent className="p-6">
+                <div className="mb-5 flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-2xl font-black uppercase">Add Regular Customer</h3>
+                    <p className="mt-1 text-sm text-[#777]">กรอกชื่อ เบอร์ และโปรโมชันของลูกค้าขาประจำ</p>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setShowAddCustomerModal(false);
+                      setNewCustomerName("");
+                      setNewCustomerPhone("");
+                      setNewCustomerPromotion("");
+                    }}
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F7F7F7] text-[#777]"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+
+                <div className="space-y-4">
+                  <div>
+                    <label className="text-sm font-black uppercase">ชื่อลูกค้า</label>
+                    <Input
+                      id="new-customer-name"
+                      defaultValue={newCustomerName}
+                      placeholder="เช่น คุณสมชาย"
+                      className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-black uppercase">เบอร์โทร</label>
+                    <Input
+                      id="new-customer-phone"
+                      defaultValue={newCustomerPhone}
+                      placeholder="เช่น 081-000-0000"
+                      className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-black uppercase">Promotion</label>
+                    <Input
+                      id="new-customer-promotion"
+                      defaultValue={newCustomerPromotion}
+                      placeholder="เช่น ลด 5% / ลด 20 บาท / ไม่มีโปร"
+                      className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-6 grid grid-cols-2 gap-3">
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setShowAddCustomerModal(false);
+                      setNewCustomerName("");
+                      setNewCustomerPhone("");
+                      setNewCustomerPromotion("");
+                    }}
+                    className="h-12 rounded-2xl font-black"
+                  >
+                    ยกเลิก
+                  </Button>
+                  <Button onClick={addRegularCustomer} className="h-12 rounded-2xl bg-[#D71920] font-black hover:bg-[#B9151B]">
+                    เพิ่มขาประจำ
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {showEditCustomerModal && (() => {
+          const editingCustomer = customers.find((customer) => customer.id === editingCustomerId);
+          if (!editingCustomer) return null;
+
+          return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+              <Card className="w-full max-w-md rounded-3xl border bg-white shadow-2xl">
+                <CardContent className="p-6">
+                  <div className="mb-5 flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-2xl font-black uppercase">Edit Regular Customer</h3>
+                      <p className="mt-1 text-sm text-[#777]">แก้ชื่อ เบอร์ และโปรโมชันของลูกค้า</p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setShowEditCustomerModal(false);
+                        setEditingCustomerId(null);
+                      }}
+                      className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F7F7F7] text-[#777]"
+                    >
+                      <X size={20} />
+                    </button>
+                  </div>
+
+                  <div className="space-y-4">
+                    <div>
+                      <label className="text-sm font-black uppercase">ชื่อลูกค้า</label>
+                      <Input
+                        id="edit-customer-name"
+                        defaultValue={editingCustomer.name}
+                        placeholder="เช่น คุณแดง"
+                        className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-sm font-black uppercase">เบอร์โทร</label>
+                      <Input
+                        id="edit-customer-phone"
+                        defaultValue={editingCustomer.phone}
+                        placeholder="เช่น 081-000-0000"
+                        className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-sm font-black uppercase">Promotion</label>
+                      <Input
+                        id="edit-customer-promotion"
+                        defaultValue={editingCustomer.promotion}
+                        placeholder="เช่น ลด 5% / ลด 20 บาท / ไม่มีโปร"
+                        className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mt-6 grid grid-cols-2 gap-3">
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setShowEditCustomerModal(false);
+                        setEditingCustomerId(null);
+                      }}
+                      className="h-12 rounded-2xl font-black"
+                    >
+                      ยกเลิก
+                    </Button>
+                    <Button onClick={updateRegularCustomer} className="h-12 rounded-2xl bg-[#D71920] font-black hover:bg-[#B9151B]">
+                      บันทึกแก้ไข
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          );
+        })()}
+
+        <div className="grid gap-6 lg:grid-cols-[1fr_390px]">
+          <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {products.map((product) => {
+              const amount = Number(orderItems[product.id] || 0);
+              const weight = amount > 0 ? amount / product.price : 0;
+              return (
+                <Card
+                  key={product.id}
+                  className="overflow-hidden rounded-3xl border bg-white shadow-sm"
+                  style={{ borderColor: amount > 0 ? appTheme.primary : "#ECECEC" }}
+                >
+                  <div className="relative h-36 overflow-hidden"><MeatImage type={product.imageKey} label={product.name} /><div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" /><div className="absolute bottom-4 left-4 right-4 text-white"><h3 className="text-xl font-black uppercase">{product.name}</h3><p className="text-sm text-white/80">{product.price} บาท/กก.</p></div></div>
+                  <CardContent className="space-y-3 p-4"><label className="text-sm font-black uppercase">จำนวนเงินที่ซื้อ</label><div className="relative"><BadgeDollarSign className="absolute left-4 top-1/2 -translate-y-1/2 text-[#777]" size={18} /><Input
+                    id={`amount-input-${product.id}`}
+                    defaultValue={draftOrderItems[product.id]}
+                    placeholder="0"
+                    inputMode="decimal"
+                    className="h-12 rounded-2xl border-[#DDD] pl-11 text-lg font-black focus-visible:ring-[#2563EB]"
+                  /></div><div className="rounded-2xl bg-[#F7F7F7] p-3"><div className="flex justify-between text-sm"><span className="text-[#777]">น้ำหนักที่บันทึกแล้ว</span><b>{weight.toFixed(3)} กก.</b></div><div className="mt-2 flex justify-between text-sm"><span className="text-[#777]">บันทึกแล้ว</span><b style={{ color: appTheme.primary }}>฿{amount.toLocaleString()}</b></div></div><Button onClick={() => {
+                      const input = document.getElementById(`amount-input-${product.id}`);
+                      const rawValue = input ? input.value.replace(/[^0-9.]/g, "") : "";
+                      setDraftOrderItems((current) => ({ ...current, [product.id]: rawValue }));
+                      setOrderItems((current) => ({ ...current, [product.id]: rawValue }));
+                    }} className="h-11 w-full rounded-2xl font-black uppercase text-white" style={{ backgroundColor: appTheme.primary }}>บันทึกรายการ</Button></CardContent>
+                </Card>
+              );
+            })}
+          </section>
+
+          <aside className="lg:sticky lg:top-24 lg:self-start"><Card className="rounded-3xl border bg-white shadow-lg"><CardContent className="p-5"><div className="mb-5 flex items-center justify-between"><div><h3 className="text-2xl font-black uppercase">Order Summary</h3><p className="text-sm text-[#777]">{customerType === "regular" ? activeCustomer.name : "ขาจร"}</p></div><ReceiptText style={{ color: appTheme.primary }} size={30} /></div><div className="space-y-3">{selectedProducts.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-[#777]">ยังไม่มีรายการสินค้า</div> : selectedProducts.map((product) => <div key={product.id} className="rounded-2xl border border-[#ECECEC] p-4"><div className="flex justify-between gap-3"><div><p className="font-black">{product.name}</p><p className="text-sm text-[#777]">{product.weight.toFixed(3)} กก. x {product.price}</p></div><div className="text-right"><p className="font-black">฿{product.amount.toLocaleString()}</p><button onClick={() => setOrderItems((current) => ({ ...current, [product.id]: "" }))} className="mt-2 text-xs font-bold text-[#EF4444]"><Trash2 size={13} className="mr-1 inline" />ลบ</button></div></div></div>)}</div><div className="mt-5 rounded-2xl bg-[#F7F7F7] p-4"><div className="flex justify-between text-sm"><span className="text-[#777]">รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div><div className="mt-2 flex justify-between text-sm"><span className="text-[#777]">ส่วนลด</span><b className="text-[#D71920]">- ฿{discount.toLocaleString()}</b></div><div className="mt-3 border-t pt-3"><div className="flex items-end justify-between"><b>รวมสุทธิ</b><b className="text-3xl" style={{ color: appTheme.primary }}>฿{netTotal.toLocaleString()}</b></div></div></div><Button onClick={() => setPage("checkout")} disabled={selectedProducts.length === 0} className="mt-5 h-12 w-full rounded-2xl text-base font-black uppercase text-white disabled:opacity-50" style={{ backgroundColor: appTheme.primary }}>ไปหน้าสรุปบิล</Button><p className="mt-4 text-center text-xs text-[#777]"><Calculator size={14} className="mr-1 inline" />น้ำหนักแสดง 3 ตำแหน่ง ยอดเงินเป็นตัวตั้ง</p></CardContent></Card></aside>
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (page === "checkout") {
+    const orderId = `ORD-20260515-${String(orders.length + 1).padStart(3, "0")}`;
+    return (
+      <AppShell>
+        <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between"><PageTitle title="สรุปบิล / Checkout" subtitle="ตรวจรายการ เลือกสถานะ แล้วบันทึกบิล" compact /><div className="rounded-2xl bg-white px-4 py-2 text-sm font-bold text-[#777] shadow-sm">เลขที่บิล: <span className="text-[#222]">{orderId}</span></div></div>
+        <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
+          <section className="space-y-6"><CardBlock title="ข้อมูลบิล"><div className="grid gap-4 md:grid-cols-3"><InfoBox label="ผู้ขาย" value={activeSeller.name} /><InfoBox label="ลูกค้า" value={customerType === "regular" ? activeCustomer.name : "ขาจร"} /><InfoBox label="เบอร์" value={customerType === "regular" ? activeCustomer.phone : "-"} /></div></CardBlock><CardBlock title="รายการสินค้า"><div className="space-y-3">{selectedProducts.map((product, index) => <div key={product.id} className="grid gap-3 rounded-2xl border border-[#ECECEC] p-4 md:grid-cols-[44px_1fr_auto] md:items-center"><div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#D71920] text-sm font-black text-white">{index + 1}</div><div><b>{product.name}</b><p className="text-sm text-[#777]">{product.weight.toFixed(3)} กก. x {product.price} บาท/กก.</p></div><b className="text-right text-lg">฿{product.amount.toLocaleString()}</b></div>)}</div></CardBlock><CardBlock title="สถานะบิล"><div className="space-y-6"><div><p className="mb-3 font-black uppercase">สถานะชำระเงิน</p><div className="grid gap-3 sm:grid-cols-2"><StatusButton active={paymentStatus === "paid"} color="green" onClick={() => setPaymentStatus("paid")}>จ่ายแล้ว</StatusButton><StatusButton active={paymentStatus === "unpaid"} color="red" onClick={() => setPaymentStatus("unpaid")}>ยังไม่จ่าย</StatusButton></div></div><div><p className="mb-3 font-black uppercase">สถานะจัดส่ง</p><div className="grid gap-3 md:grid-cols-3"><StatusButton active={deliveryStatus === "pickup"} color="blue" onClick={() => setDeliveryStatus("pickup")}>รับเอง</StatusButton><StatusButton active={deliveryStatus === "pending"} color="orange" onClick={() => setDeliveryStatus("pending")}>รอจัดส่ง</StatusButton><StatusButton active={deliveryStatus === "delivered"} color="green" onClick={() => setDeliveryStatus("delivered")}>ส่งแล้ว</StatusButton></div></div>{(deliveryStatus === "pending" || deliveryStatus === "delivered") && <textarea id="checkout-delivery-address" defaultValue={deliveryAddress} placeholder="ที่อยู่จัดส่ง / หมายเหตุการส่ง" className="min-h-[90px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]" />}<textarea id="checkout-order-note" defaultValue={orderNote} placeholder="หมายเหตุในบิล เช่น หั่นบาง / ฝากส่งเย็นนี้" className="min-h-[90px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]" /></div></CardBlock></section>
+          <aside className="lg:sticky lg:top-24 lg:self-start"><Card className="overflow-hidden rounded-3xl border bg-white shadow-lg"><div className="bg-[#D71920] p-6 text-white"><p className="text-sm text-white/75">ยอดรวมสุทธิ</p><p className="mt-2 text-5xl font-black">฿{netTotal.toLocaleString()}</p><p className="mt-3 text-sm text-white/80">{orderId}</p></div><CardContent className="p-6"><div className="rounded-2xl bg-[#F7F7F7] p-4"><div className="flex justify-between text-sm"><span className="text-[#777]">รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div><div className="mt-2 flex justify-between text-sm"><span className="text-[#777]">ส่วนลด</span><b className="text-[#D71920]">- ฿{discount.toLocaleString()}</b></div><div className="mt-3 flex justify-between border-t pt-3"><b>รวมสุทธิ</b><b className="text-[#D71920]">฿{netTotal.toLocaleString()}</b></div></div><div className="mt-5 grid gap-3"><div className="rounded-2xl border p-4"><p className="text-sm text-[#777]">สถานะชำระเงิน</p><div className="mt-2"><StatusBadge value={paymentStatus} /></div></div><div className="rounded-2xl border p-4"><p className="text-sm text-[#777]">สถานะจัดส่ง</p><div className="mt-2"><StatusBadge value={deliveryStatus} /></div></div></div><Button onClick={saveMockOrder} className="mt-5 h-12 w-full rounded-2xl bg-[#D71920] text-base font-black uppercase hover:bg-[#B9151B]">บันทึกบิล Mock</Button><div className="mt-3 grid grid-cols-2 gap-3"><Button variant="outline" className="h-12 rounded-2xl font-bold"><FileText size={17} className="mr-2" />ออก PDF</Button><Button variant="outline" className="h-12 rounded-2xl font-bold"><Printer size={17} className="mr-2" />พิมพ์</Button></div><p className="mt-4 rounded-2xl bg-[#F7F7F7] p-4 text-xs leading-6 text-[#777]">ตอนนี้เป็น frontend mock เท่านั้น ปุ่ม PDF/Print/Google Sheets ยังไม่ได้เชื่อม backend จริง</p></CardContent></Card></aside>
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (page === "orders") {
+    const filters = [["all", "ทั้งหมด"], ["needs_action", "ต้องดำเนินการ"], ["completed", "สำเร็จแล้ว"], ["unpaid", "ยังไม่จ่าย"], ["pending", "รอจัดส่ง"], ["pickup", "รับเอง"], ["delivered", "ส่งแล้ว"], ["cancelled", "ยกเลิก"]];
+    return (
+      <AppShell>
+        <PageTitle title="รายการติดตามบิล" subtitle="ดูบิลค้าง บิลสำเร็จ และติ๊กสถานะย้อนหลัง" />
+        <Card className="mb-6 rounded-3xl border bg-white shadow-sm"><CardContent className="space-y-4 p-5"><div className="relative"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-[#777]" size={19} /><Input value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} placeholder="ค้นหาเลขบิล ลูกค้า เบอร์ หรือผู้ขาย" className="h-12 rounded-2xl border-[#DDD] pl-12 focus-visible:ring-[#D71920]" /></div><div className="flex flex-wrap gap-2">{filters.map(([id, label]) => <button key={id} onClick={() => setOrderFilter(id)} className={`rounded-full px-4 py-2 text-sm font-bold ${orderFilter === id ? "bg-[#D71920] text-white" : "bg-[#F3F3F3] text-[#777]"}`}>{label}</button>)}</div></CardContent></Card>
+        <div className="grid gap-4 lg:grid-cols-2">{filteredOrders.map((order) => <Card key={order.orderId} className="rounded-3xl border bg-white shadow-sm"><CardContent className="p-5"><div className="mb-4 flex items-start justify-between gap-3"><div><h3 className="text-xl font-black">{order.orderId}</h3><p className="mt-1 text-sm text-[#777]">{order.customerName} · {order.time} · {order.seller}</p></div><div className="text-right"><p className="text-2xl font-black text-[#D71920]">฿{order.total.toLocaleString()}</p><StatusBadge value={order.orderStatus} /></div></div><div className="mb-4 flex flex-wrap gap-2"><StatusBadge value={order.paymentStatus} /><StatusBadge value={order.deliveryStatus} /></div><div className="flex flex-wrap gap-2">{order.paymentStatus === "unpaid" && <Button onClick={() => markPaid(order.orderId)} className="rounded-2xl bg-[#22C55E] font-bold hover:bg-[#16A34A]"><CheckCircle2 size={17} className="mr-2" />ติ๊กจ่ายแล้ว</Button>}{order.deliveryStatus === "pending" && <Button onClick={() => markDelivered(order.orderId)} className="rounded-2xl bg-[#F59E0B] font-bold hover:bg-[#D97706]"><Truck size={17} className="mr-2" />ติ๊กส่งแล้ว</Button>}<Button onClick={() => openSavedOrder(order.orderId)} variant="outline" className="rounded-2xl font-bold"><FileText size={17} className="mr-2" />ดูบิล</Button><Button variant="outline" className="rounded-2xl font-bold"><Printer size={17} className="mr-2" />พิมพ์ซ้ำ</Button></div></CardContent></Card>)}</div>
+
+        {selectedViewOrderId && (() => {
+          const viewingOrder = orders.find((order) => order.orderId === selectedViewOrderId);
+          if (!viewingOrder) return null;
+
+          const modalItems = viewingOrder.items || [];
+          const modalTotal = modalItems.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+
+          return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 py-6">
+              <Card className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-3xl border bg-white shadow-2xl">
+                <CardContent className="p-6">
+                  <div className="mb-5 flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-black uppercase tracking-[0.25em] text-[#D71920]">Saved Order</p>
+                      <h3 className="mt-1 text-3xl font-black">{viewingOrder.orderId}</h3>
+                      <p className="mt-1 text-sm text-[#777]">{viewingOrder.customerName} · {viewingOrder.time} · ผู้ขาย {viewingOrder.seller}</p>
+                    </div>
+                    <button onClick={closeSavedOrder} className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F7F7F7] text-[#777]">
+                      <X size={20} />
+                    </button>
+                  </div>
+
+                  <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+                    <div className="space-y-5">
+                      <div>
+                        <h4 className="mb-3 text-xl font-black">แก้ไขรายการสินค้า</h4>
+                        <div className="space-y-3">
+                          {modalItems.map((item) => (
+                            <div key={item.productId} className="grid gap-3 rounded-2xl border border-[#ECECEC] p-4 md:grid-cols-[1fr_180px] md:items-center">
+                              <div>
+                                <p className="font-black">{item.name}</p>
+                                <p className="text-sm text-[#777]">ราคา {item.price} บาท/กก. · น้ำหนักเดิม {Number(item.weight || 0).toFixed(3)} กก.</p>
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-xs font-black uppercase text-[#777]">ยอดเงิน</label>
+                                <Input
+                                  id={`edit-order-item-${viewingOrder.orderId}-${item.productId}`}
+                                  defaultValue={item.amount}
+                                  inputMode="decimal"
+                                  className="h-12 rounded-2xl border-[#DDD] text-lg font-black focus-visible:ring-[#D71920]"
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid gap-5 md:grid-cols-2">
+                        <div>
+                          <h4 className="mb-3 text-lg font-black">สถานะชำระเงิน</h4>
+                          <div className="grid gap-3">
+                            {[
+                              ["paid", "จ่ายแล้ว"],
+                              ["unpaid", "ยังไม่จ่าย"],
+                            ].map(([value, label]) => (
+                              <label key={value} className="flex cursor-pointer items-center justify-between rounded-2xl border border-[#ECECEC] p-4 font-black">
+                                <span>{label}</span>
+                                <input name={`edit-payment-${viewingOrder.orderId}`} type="radio" defaultChecked={viewingOrder.paymentStatus === value} value={value} />
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <h4 className="mb-3 text-lg font-black">สถานะจัดส่ง</h4>
+                          <div className="grid gap-3">
+                            {[
+                              ["pickup", "รับเอง"],
+                              ["pending", "รอจัดส่ง"],
+                              ["delivered", "ส่งแล้ว"],
+                            ].map(([value, label]) => (
+                              <label key={value} className="flex cursor-pointer items-center justify-between rounded-2xl border border-[#ECECEC] p-4 font-black">
+                                <span>{label}</span>
+                                <input name={`edit-delivery-${viewingOrder.orderId}`} type="radio" defaultChecked={viewingOrder.deliveryStatus === value} value={value} />
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-3">
+                        <textarea
+                          id={`edit-delivery-address-${viewingOrder.orderId}`}
+                          defaultValue={viewingOrder.deliveryAddress || ""}
+                          placeholder="ที่อยู่จัดส่ง / หมายเหตุการส่ง"
+                          className="min-h-[90px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]"
+                        />
+                        <textarea
+                          id={`edit-order-note-${viewingOrder.orderId}`}
+                          defaultValue={viewingOrder.note || ""}
+                          placeholder="หมายเหตุในบิล"
+                          className="min-h-[90px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]"
+                        />
+                      </div>
+                    </div>
+
+                    <aside className="rounded-3xl bg-[#F7F7F7] p-5">
+                      <h4 className="text-xl font-black">สรุปบิลเดิม</h4>
+                      <div className="mt-4 space-y-3">
+                        <InfoBox label="ลูกค้า" value={viewingOrder.customerName} />
+                        <InfoBox label="เบอร์" value={viewingOrder.phone || "-"} />
+                        <div className="rounded-2xl bg-white p-4">
+                          <p className="text-sm text-[#777]">ยอดรวมเดิม</p>
+                          <p className="mt-1 text-3xl font-black text-[#D71920]">฿{viewingOrder.total.toLocaleString()}</p>
+                        </div>
+                        <div className="rounded-2xl bg-white p-4">
+                          <p className="text-sm text-[#777]">ยอดรวมจากรายการปัจจุบัน</p>
+                          <p className="mt-1 text-2xl font-black">฿{modalTotal.toLocaleString()}</p>
+                          <p className="mt-1 text-xs text-[#777]">หลังแก้ยอดสินค้า กดบันทึกเพื่อคำนวณใหม่</p>
+                        </div>
+                        <div className="flex flex-wrap gap-2"><StatusBadge value={viewingOrder.paymentStatus} /><StatusBadge value={viewingOrder.deliveryStatus} /></div>
+                      </div>
+
+                      <div className="mt-6 grid gap-3">
+                        <Button onClick={() => updateSavedOrder(viewingOrder.orderId)} className="h-12 rounded-2xl bg-[#D71920] font-black hover:bg-[#B9151B]">
+                          บันทึกแก้ไขบิล
+                        </Button>
+                        <Button onClick={closeSavedOrder} variant="outline" className="h-12 rounded-2xl font-black">
+                          ปิด
+                        </Button>
+                      </div>
+                    </aside>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          );
+        })()}
+      </AppShell>
+    );
+  }
+
+  if (page === "prices") {
+    return (
+      <AppShell>
+        <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <PageTitle title="ตั้งราคาหมูประจำสัปดาห์" subtitle="ราคากลาง ใช้ร่วมกันทุกผู้ขาย" compact />
+          <div className="rounded-2xl bg-white px-4 py-2 text-sm font-bold text-[#777] shadow-sm">
+            <CalendarDays size={16} className="mr-2 inline" />
+            2026-W20
+          </div>
+        </div>
+
+        <Card className="rounded-3xl border bg-white shadow-sm">
+          <CardContent className="p-6">
+            <div className="mb-6 grid gap-3 md:grid-cols-2">
+              <Button
+                onClick={copyLastWeekPrices}
+                variant="outline"
+                className="h-12 rounded-2xl border-[#DDD] font-black uppercase"
+              >
+                <Copy size={18} className="mr-2" />
+                คัดลอกราคาจากสัปดาห์ที่แล้ว
+              </Button>
+
+              <Button
+                onClick={saveAllDraftPrices}
+                className="h-12 rounded-2xl bg-[#D71920] font-black uppercase hover:bg-[#B9151B]"
+              >
+                <Save size={18} className="mr-2" />
+                บันทึกราคาสัปดาห์นี้
+              </Button>
+            </div>
+
+            <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+              {products.map((product) => (
+                <Card
+                  key={product.id}
+                  className="overflow-hidden rounded-3xl border border-[#ECECEC] bg-white shadow-md transition hover:-translate-y-1 hover:shadow-xl"
+                >
+                  <div className="relative h-48 overflow-hidden">
+                    <MeatImage type={product.imageKey} label={product.name} />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
+                    <div className="absolute bottom-4 left-4 right-4 text-white">
+                      <h3 className="text-xl font-black uppercase">{product.name}</h3>
+                      <div className="mt-2 inline-flex rounded-full bg-white/20 px-3 py-1 text-sm font-bold text-white backdrop-blur">
+                        ราคาปัจจุบัน {product.price} บาท/กก.
+                      </div>
+                    </div>
+                  </div>
+
+                  <CardContent className="space-y-4 p-4">
+                    <div>
+                      <label className="mb-2 block text-sm font-black uppercase text-[#555]">
+                        ตั้งราคาต่อกิโลใหม่
+                      </label>
+                      <Input
+                        defaultValue={draftPrices[product.id]}
+                        onBlur={(event) => {
+                          const cleanValue = event.target.value.replace(/[^0-9.]/g, "");
+                          event.target.value = cleanValue;
+                          setDraftPrices((current) => ({
+                            ...current,
+                            [product.id]: cleanValue,
+                          }));
+                        }}
+                        placeholder="0"
+                        inputMode="decimal"
+                        className="h-12 rounded-2xl border-[#DDD] bg-white text-lg font-black focus-visible:ring-[#D71920]"
+                      />
+                    </div>
+
+                    <div className="rounded-2xl bg-[#F7F7F7] p-4">
+                      <div className="flex items-center justify-between text-sm">
+                        <span className="text-[#777]">ราคาที่ใช้ตอนนี้</span>
+                        <b className="text-[#D71920]">{product.price} บาท/กก.</b>
+                      </div>
+                    </div>
+
+                    <Button
+                      onClick={(event) => {
+                        const input = event.currentTarget.parentElement?.querySelector("input");
+                        const rawValue = input ? input.value.replace(/[^0-9.]/g, "") : draftPrices[product.id];
+
+                        if (input) input.value = rawValue;
+
+                        setDraftPrices((current) => ({
+                          ...current,
+                          [product.id]: rawValue,
+                        }));
+
+                        setProducts((current) =>
+                          current.map((item) =>
+                            item.id === product.id
+                              ? { ...item, price: Number(rawValue || 0) }
+                              : item
+                          )
+                        );
+                      }}
+                      className="h-11 w-full rounded-2xl bg-[#D71920] font-black uppercase hover:bg-[#B9151B]"
+                    >
+                      บันทึกราคาสินค้านี้
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      </AppShell>
+    );
+  }
+
+  if (page === "dashboard") {
+    return (
+      <AppShell>
+        <PageTitle title="Dashboard" subtitle="สรุปยอดขาย เงินค้าง งานส่ง และสินค้าขายดี" />
+
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
+          <DashCard label="ยอดขายวันนี้" value={`฿${dashboard.totalSales.toLocaleString()}`} icon={BarChart3} color="#D71920" />
+          <DashCard label="ยอดจ่ายแล้ว" value={`฿${dashboard.paidTotal.toLocaleString()}`} icon={CheckCircle2} color="#16A34A" />
+          <DashCard label="ยอดยังไม่จ่าย" value={`฿${dashboard.unpaidTotal.toLocaleString()}`} icon={XCircle} color="#EF4444" />
+          <DashCard label="รอจัดส่ง" value={dashboard.pendingCount} icon={Truck} color="#F59E0B" />
+          <DashCard label="สำเร็จแล้ว" value={dashboard.completedCount} icon={PackageCheck} color="#2563EB" />
+        </div>
+
+        <div className="mt-6 grid gap-6 xl:grid-cols-[1.35fr_0.9fr]">
+          <CardBlock title="ยอดขายแยกตามผู้ขาย">
+            <BarChart data={sellerSalesData} valuePrefix="฿" valueSuffix="" color="#D71920" subLabel="บิล" />
+          </CardBlock>
+
+          <CardBlock title="จ่ายแล้ว / ยังไม่จ่าย">
+            <DonutChart data={paymentChartData} centerLabel="ยอดรวม" centerValue={`฿${dashboard.totalSales.toLocaleString()}`} />
+          </CardBlock>
+        </div>
+
+        <div className="mt-6 grid gap-6 xl:grid-cols-2">
+          <CardBlock title="สถานะจัดส่ง">
+            <HorizontalStatusChart data={deliveryChartData} />
+          </CardBlock>
+
+          <CardBlock title="ยอดขายตามเวลา">
+            <MiniLineChart data={hourlySalesData} />
+          </CardBlock>
+        </div>
+
+        <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_1fr]">
+          <CardBlock title="สินค้าขายดี">
+            <BarChart data={productSalesData} valuePrefix="฿" valueSuffix="" color="#B9151B" subLabel="กก." showKg />
+          </CardBlock>
+
+          <CardBlock title="บิลล่าสุด">
+            <div className="space-y-3">
+              {orders.slice(0, 6).map((order) => (
+                <div key={order.orderId} className="flex items-center justify-between rounded-2xl border border-[#ECECEC] p-4">
+                  <div>
+                    <b>{order.orderId}</b>
+                    <p className="text-sm text-[#777]">{order.customerName} · {order.time} · {order.seller}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-black text-[#D71920]">฿{order.total.toLocaleString()}</p>
+                    <div className="mt-2 flex gap-2"><StatusBadge value={order.paymentStatus} /><StatusBadge value={order.deliveryStatus} /></div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardBlock>
+        </div>
+      </AppShell>
+    );
+  }
+
+  function PageTitle({ title, subtitle, compact = false }) {
+    return <div className={compact ? "" : "mb-6"}><p className="mb-2 text-xs font-black uppercase tracking-[0.25em] text-[#D71920]">Pork POS</p><h2 className="text-3xl font-black uppercase leading-tight md:text-4xl">{title}</h2><p className="mt-1 text-[#777]">{subtitle}</p></div>;
+  }
+
+  function CardBlock({ title, children }) {
+    return <Card className="rounded-3xl border bg-white shadow-sm"><CardContent className="p-6"><h3 className="mb-4 text-2xl font-black uppercase">{title}</h3>{children}</CardContent></Card>;
+  }
+
+  function InfoBox({ label, value }) {
+    return <div className="rounded-2xl bg-[#F7F7F7] p-4"><p className="text-sm text-[#777]">{label}</p><b>{value}</b></div>;
+  }
+
+  function StatusButton({ active, color, onClick, children }) {
+    const activeClass = { green: "border-[#22C55E] bg-[#ECFDF5] text-[#16A34A]", red: "border-[#EF4444] bg-[#FEF2F2] text-[#EF4444]", blue: "border-[#3B82F6] bg-[#EFF6FF] text-[#3B82F6]", orange: "border-[#F59E0B] bg-[#FFFBEB] text-[#F59E0B]" };
+    return <button onClick={onClick} className={`rounded-2xl border p-4 text-left font-black ${active ? activeClass[color] : "border-[#ECECEC] bg-white text-[#222]"}`}>{children}</button>;
+  }
+
+  function DashCard({ label, value, icon: Icon, color }) {
+    return <Card className="rounded-3xl border bg-white shadow-sm"><CardContent className="p-5"><div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl text-white" style={{ backgroundColor: color }}><Icon size={24} /></div><p className="text-sm text-[#777]">{label}</p><p className="mt-2 text-3xl font-black" style={{ color }}>{value}</p></CardContent></Card>;
+  }
+
+  function BarChart({ data, valuePrefix = "", valueSuffix = "", color = "#D71920", subLabel = "", showKg = false }) {
+    const maxValue = Math.max(...data.map((item) => item.value), 1);
+    return (
+      <div className="space-y-4">
+        {data.map((item) => {
+          const width = Math.max(8, (item.value / maxValue) * 100);
+          return (
+            <div key={item.label}>
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <div>
+                  <p className="font-black">{item.label}</p>
+                  {showKg ? <p className="text-xs text-[#777]">{item.kg.toFixed(3)} กก.</p> : <p className="text-xs text-[#777]">{item.count || 0} {subLabel}</p>}
+                </div>
+                <b style={{ color }}>{valuePrefix}{item.value.toLocaleString()}{valueSuffix}</b>
+              </div>
+              <div className="h-4 overflow-hidden rounded-full bg-[#F1F1F1]">
+                <div className="h-full rounded-full transition-all" style={{ width: `${width}%`, backgroundColor: color }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  function DonutChart({ data, centerLabel, centerValue }) {
+    const total = data.reduce((sum, item) => sum + item.value, 0) || 1;
+    let current = 0;
+    const segments = data.map((item) => {
+      const start = current;
+      const end = current + (item.value / total) * 100;
+      current = end;
+      return `${item.color} ${start}% ${end}%`;
+    }).join(", ");
+
+    return (
+      <div className="grid gap-5 md:grid-cols-[180px_1fr] md:items-center">
+        <div className="relative mx-auto h-44 w-44 rounded-full" style={{ background: `conic-gradient(${segments})` }}>
+          <div className="absolute inset-6 flex flex-col items-center justify-center rounded-full bg-white text-center shadow-inner">
+            <p className="text-xs font-bold text-[#777]">{centerLabel}</p>
+            <p className="mt-1 text-xl font-black text-[#D71920]">{centerValue}</p>
+          </div>
+        </div>
+        <div className="space-y-3">
+          {data.map((item) => {
+            const percent = total ? Math.round((item.value / total) * 100) : 0;
+            return (
+              <div key={item.label} className="flex items-center justify-between rounded-2xl bg-[#F7F7F7] p-3">
+                <div className="flex items-center gap-3">
+                  <span className="h-3 w-3 rounded-full" style={{ backgroundColor: item.color }} />
+                  <b>{item.label}</b>
+                </div>
+                <div className="text-right">
+                  <p className="font-black">฿{item.value.toLocaleString()}</p>
+                  <p className="text-xs text-[#777]">{percent}%</p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  function HorizontalStatusChart({ data }) {
+    const total = data.reduce((sum, item) => sum + item.value, 0) || 1;
+    return (
+      <div className="space-y-4">
+        {data.map((item) => {
+          const width = Math.max(8, (item.value / total) * 100);
+          return (
+            <div key={item.label} className="rounded-2xl bg-[#F7F7F7] p-4">
+              <div className="mb-2 flex items-center justify-between">
+                <div className="flex items-center gap-3"><span className="h-3 w-3 rounded-full" style={{ backgroundColor: item.color }} /><b>{item.label}</b></div>
+                <b>{item.value} บิล</b>
+              </div>
+              <div className="h-3 overflow-hidden rounded-full bg-white">
+                <div className="h-full rounded-full" style={{ width: `${width}%`, backgroundColor: item.color }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  function MiniLineChart({ data }) {
+    const maxValue = Math.max(...data.map((item) => item.value), 1);
+    const points = data.map((item, index) => {
+      const x = data.length === 1 ? 50 : (index / (data.length - 1)) * 100;
+      const y = 90 - (item.value / maxValue) * 70;
+      return { ...item, x, y };
+    });
+    const polyline = points.map((point) => `${point.x},${point.y}`).join(" ");
+
+    return (
+      <div>
+        <div className="rounded-2xl bg-[#F7F7F7] p-4">
+          <svg viewBox="0 0 100 100" className="h-56 w-full overflow-visible">
+            <polyline points={polyline} fill="none" stroke="#D71920" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+            {points.map((point) => (
+              <g key={point.label}>
+                <circle cx={point.x} cy={point.y} r="3.2" fill="#D71920" />
+                <text x={point.x} y="98" textAnchor="middle" fontSize="5" fill="#777">{point.label}</text>
+              </g>
+            ))}
+          </svg>
+        </div>
+        <div className="mt-3 grid grid-cols-3 gap-2 md:grid-cols-6">
+          {data.map((item) => (
+            <div key={item.label} className="rounded-2xl border border-[#ECECEC] p-3 text-center">
+              <p className="text-xs text-[#777]">{item.label}</p>
+              <p className="font-black text-[#D71920]">฿{item.value.toLocaleString()}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+}
