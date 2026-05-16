@@ -12,11 +12,14 @@ npm.cmd run build
 
 The dev server is configured for Vite. On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the script execution policy.
 
+In development mode, the app opens in a device preview shell with Desktop, Tablet, and Mobile views. Production builds render the app directly without the preview toolbar.
+
 ## Structure
 
 ```text
 src/
   App.jsx
+  DevicePreview.jsx
   main.jsx
   index.css
   components/ui/

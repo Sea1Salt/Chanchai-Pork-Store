@@ -24,3 +24,122 @@ textarea,
 select {
   font: inherit;
 }
+
+.preview-shell {
+  min-height: 100vh;
+  background: #111827;
+  color: #f9fafb;
+}
+
+.preview-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(17, 24, 39, 0.96);
+  padding: 14px 20px;
+  backdrop-filter: blur(12px);
+}
+
+.preview-toolbar h1 {
+  margin: 2px 0 0;
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.preview-eyebrow {
+  margin: 0;
+  color: #fca5a5;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.preview-device-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.preview-device-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f9fafb;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 800;
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.preview-device-tabs button:hover,
+.preview-device-tabs button.is-active {
+  border-color: #fca5a5;
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.preview-stage {
+  min-height: calc(100vh - 69px);
+  overflow: auto;
+  padding: 24px;
+}
+
+.preview-frame-wrap {
+  max-width: 100%;
+  margin: 0 auto;
+}
+
+.preview-frame-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+  color: #d1d5db;
+  font-size: 13px;
+}
+
+.preview-frame-meta strong {
+  color: #ffffff;
+}
+
+.preview-frame-wrap iframe {
+  display: block;
+  max-width: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 22px 70px rgba(0, 0, 0, 0.35);
+}
+
+@media (max-width: 640px) {
+  .preview-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .preview-device-tabs {
+    width: 100%;
+  }
+
+  .preview-device-tabs button {
+    flex: 1 1 0;
+    padding: 0 8px;
+  }
+
+  .preview-stage {
+    padding: 16px;
+  }
+}
