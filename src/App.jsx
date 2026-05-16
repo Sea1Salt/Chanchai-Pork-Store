@@ -1379,8 +1379,8 @@ export default function PorkPOSFrontend() {
           );
         })()}
 
-        <div className="grid gap-6 lg:grid-cols-[1fr_390px]">
-          <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-6 pb-32 lg:grid-cols-[1fr_390px] lg:pb-0">
+          <section className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-3">
             {products.map((product) => {
               const amount = Number(orderItems[product.id] || 0);
               const weight = amount > 0 ? amount / product.price : 0;
@@ -1390,25 +1390,49 @@ export default function PorkPOSFrontend() {
                   className="overflow-hidden rounded-3xl border bg-white shadow-sm"
                   style={{ borderColor: amount > 0 ? appTheme.primary : "#ECECEC" }}
                 >
-                  <div className="relative h-36 overflow-hidden"><MeatImage type={product.imageKey} label={product.name} /><div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" /><div className="absolute bottom-4 left-4 right-4 text-white"><h3 className="text-xl font-black uppercase">{product.name}</h3><p className="text-sm text-white/80">{product.price} บาท/กก.</p></div></div>
-                  <CardContent className="space-y-3 p-4"><label className="text-sm font-black uppercase">จำนวนเงินที่ซื้อ</label><div className="relative"><BadgeDollarSign className="absolute left-4 top-1/2 -translate-y-1/2 text-[#777]" size={18} /><Input
+                  <div className="relative h-28 overflow-hidden sm:h-36"><MeatImage type={product.imageKey} label={product.name} /><div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" /><div className="absolute bottom-3 left-3 right-3 text-white sm:bottom-4 sm:left-4 sm:right-4"><h3 className="text-base font-black uppercase leading-tight sm:text-xl">{product.name}</h3><p className="text-xs text-white/80 sm:text-sm">{product.price} บาท/กก.</p></div></div>
+                  <CardContent className="space-y-3 p-3 sm:p-4"><label className="text-xs font-black uppercase sm:text-sm">จำนวนเงินที่ซื้อ</label><div className="relative"><BadgeDollarSign className="absolute left-3 top-1/2 -translate-y-1/2 text-[#777] sm:left-4" size={18} /><Input
                     id={`amount-input-${product.id}`}
                     defaultValue={draftOrderItems[product.id]}
                     placeholder="0"
                     inputMode="decimal"
-                    className="h-12 rounded-2xl border-[#DDD] pl-11 text-lg font-black focus-visible:ring-[#2563EB]"
-                  /></div><div className="rounded-2xl bg-[#F7F7F7] p-3"><div className="flex justify-between text-sm"><span className="text-[#777]">น้ำหนักที่บันทึกแล้ว</span><b>{weight.toFixed(3)} กก.</b></div><div className="mt-2 flex justify-between text-sm"><span className="text-[#777]">บันทึกแล้ว</span><b style={{ color: appTheme.primary }}>฿{amount.toLocaleString()}</b></div></div><Button onClick={() => {
+                    className="h-11 rounded-2xl border-[#DDD] pl-10 text-base font-black focus-visible:ring-[#2563EB] sm:h-12 sm:pl-11 sm:text-lg"
+                  /></div><div className="rounded-2xl bg-[#F7F7F7] p-3"><div className="grid gap-1 text-xs sm:flex sm:justify-between sm:text-sm"><span className="text-[#777]">น้ำหนักที่บันทึกแล้ว</span><b>{weight.toFixed(3)} กก.</b></div><div className="mt-2 grid gap-1 text-xs sm:flex sm:justify-between sm:text-sm"><span className="text-[#777]">บันทึกแล้ว</span><b style={{ color: appTheme.primary }}>฿{amount.toLocaleString()}</b></div></div><Button onClick={() => {
                       const input = document.getElementById(`amount-input-${product.id}`);
                       const rawValue = input ? input.value.replace(/[^0-9.]/g, "") : "";
                       setDraftOrderItems((current) => ({ ...current, [product.id]: rawValue }));
                       setOrderItems((current) => ({ ...current, [product.id]: rawValue }));
-                    }} className="h-11 w-full rounded-2xl font-black uppercase text-white" style={{ backgroundColor: appTheme.primary }}>บันทึกรายการ</Button></CardContent>
+                    }} className="h-11 w-full rounded-2xl text-xs font-black uppercase text-white sm:text-sm" style={{ backgroundColor: appTheme.primary }}>บันทึกรายการ</Button></CardContent>
                 </Card>
               );
             })}
           </section>
 
-          <aside className="lg:sticky lg:top-24 lg:self-start"><Card className="rounded-3xl border bg-white shadow-lg"><CardContent className="p-5"><div className="mb-5 flex items-center justify-between"><div><h3 className="text-2xl font-black uppercase">Order Summary</h3><p className="text-sm text-[#777]">{customerType === "regular" ? activeCustomer.name : "ขาจร"}</p></div><ReceiptText style={{ color: appTheme.primary }} size={30} /></div><div className="space-y-3">{selectedProducts.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-[#777]">ยังไม่มีรายการสินค้า</div> : selectedProducts.map((product) => <div key={product.id} className="rounded-2xl border border-[#ECECEC] p-4"><div className="flex justify-between gap-3"><div><p className="font-black">{product.name}</p><p className="text-sm text-[#777]">{product.weight.toFixed(3)} กก. x {product.price}</p></div><div className="text-right"><p className="font-black">฿{product.amount.toLocaleString()}</p><button onClick={() => setOrderItems((current) => ({ ...current, [product.id]: "" }))} className="mt-2 text-xs font-bold text-[#EF4444]"><Trash2 size={13} className="mr-1 inline" />ลบ</button></div></div></div>)}</div><div className="mt-5 rounded-2xl bg-[#F7F7F7] p-4"><div className="flex justify-between text-sm"><span className="text-[#777]">รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div><div className="mt-2 flex justify-between text-sm"><span className="text-[#777]">ส่วนลด</span><b className="text-[#D71920]">- ฿{discount.toLocaleString()}</b></div><div className="mt-3 border-t pt-3"><div className="flex items-end justify-between"><b>รวมสุทธิ</b><b className="text-3xl" style={{ color: appTheme.primary }}>฿{netTotal.toLocaleString()}</b></div></div></div><Button onClick={() => setPage("checkout")} disabled={selectedProducts.length === 0} className="mt-5 h-12 w-full rounded-2xl text-base font-black uppercase text-white disabled:opacity-50" style={{ backgroundColor: appTheme.primary }}>ไปหน้าสรุปบิล</Button><p className="mt-4 text-center text-xs text-[#777]"><Calculator size={14} className="mr-1 inline" />น้ำหนักแสดง 3 ตำแหน่ง ยอดเงินเป็นตัวตั้ง</p></CardContent></Card></aside>
+          <aside className="hidden lg:sticky lg:top-24 lg:block lg:self-start"><Card className="rounded-3xl border bg-white shadow-lg"><CardContent className="p-5"><div className="mb-5 flex items-center justify-between"><div><h3 className="text-2xl font-black uppercase">Order Summary</h3><p className="text-sm text-[#777]">{customerType === "regular" ? activeCustomer.name : "ขาจร"}</p></div><ReceiptText style={{ color: appTheme.primary }} size={30} /></div><div className="space-y-3">{selectedProducts.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-[#777]">ยังไม่มีรายการสินค้า</div> : selectedProducts.map((product) => <div key={product.id} className="rounded-2xl border border-[#ECECEC] p-4"><div className="flex justify-between gap-3"><div><p className="font-black">{product.name}</p><p className="text-sm text-[#777]">{product.weight.toFixed(3)} กก. x {product.price}</p></div><div className="text-right"><p className="font-black">฿{product.amount.toLocaleString()}</p><button onClick={() => setOrderItems((current) => ({ ...current, [product.id]: "" }))} className="mt-2 text-xs font-bold text-[#EF4444]"><Trash2 size={13} className="mr-1 inline" />ลบ</button></div></div></div>)}</div><div className="mt-5 rounded-2xl bg-[#F7F7F7] p-4"><div className="flex justify-between text-sm"><span className="text-[#777]">รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div><div className="mt-2 flex justify-between text-sm"><span className="text-[#777]">ส่วนลด</span><b className="text-[#D71920]">- ฿{discount.toLocaleString()}</b></div><div className="mt-3 border-t pt-3"><div className="flex items-end justify-between"><b>รวมสุทธิ</b><b className="text-3xl" style={{ color: appTheme.primary }}>฿{netTotal.toLocaleString()}</b></div></div></div><Button onClick={() => setPage("checkout")} disabled={selectedProducts.length === 0} className="mt-5 h-12 w-full rounded-2xl text-base font-black uppercase text-white disabled:opacity-50" style={{ backgroundColor: appTheme.primary }}>ไปหน้าสรุปบิล</Button><p className="mt-4 text-center text-xs text-[#777]"><Calculator size={14} className="mr-1 inline" />น้ำหนักแสดง 3 ตำแหน่ง ยอดเงินเป็นตัวตั้ง</p></CardContent></Card></aside>
+        </div>
+
+        <div className="fixed inset-x-0 bottom-0 z-50 border-t border-[#ECECEC] bg-white/95 px-3 py-3 shadow-[0_-12px_30px_rgba(0,0,0,0.12)] backdrop-blur lg:hidden">
+          <div className="mx-auto flex max-w-3xl items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 text-xs font-black uppercase text-[#777]">
+                <ReceiptText size={15} style={{ color: appTheme.primary }} />
+                <span>Order Summary</span>
+                <span className="rounded-full bg-[#F3F3F3] px-2 py-0.5">{selectedProducts.length} รายการ</span>
+              </div>
+              <div className="mt-1 flex items-end justify-between gap-3">
+                <span className="text-sm font-bold text-[#555]">{customerType === "regular" ? activeCustomer.name : "ขาจร"}</span>
+                <b className="shrink-0 text-2xl leading-none" style={{ color: appTheme.primary }}>฿{netTotal.toLocaleString()}</b>
+              </div>
+            </div>
+            <Button
+              onClick={() => setPage("checkout")}
+              disabled={selectedProducts.length === 0}
+              className="h-12 shrink-0 rounded-2xl px-4 text-sm font-black uppercase text-white disabled:opacity-50"
+              style={{ backgroundColor: appTheme.primary }}
+            >
+              สรุปบิล
+            </Button>
+          </div>
         </div>
       </AppShell>
     );
