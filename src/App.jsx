@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Store,
   UserRound,
@@ -36,6 +36,15 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  createOrder as createSheetOrder,
+  getInitialData,
+  isGoogleSheetsConfigured,
+  updateOrderStatus as updateSheetOrderStatus,
+  updateProductPrice as updateSheetProductPrice,
+  upsertCustomer as upsertSheetCustomer,
+  upsertSeller as upsertSheetSeller,
+} from "@/services/googleSheetsApi";
 
 export default function PorkPOSFrontend() {
   const defaultSellers = [
@@ -185,6 +194,54 @@ export default function PorkPOSFrontend() {
   const [selectedViewOrderId, setSelectedViewOrderId] = useState(null);
   const [orderFilter, setOrderFilter] = useState("all");
   const [orderSearch, setOrderSearch] = useState("");
+  const sheetsEnabled = isGoogleSheetsConfigured();
+  const didLoadSheets = useRef(false);
+  const [syncStatus, setSyncStatus] = useState({
+    enabled: sheetsEnabled,
+    loading: false,
+    error: "",
+    lastSyncedAt: "",
+  });
+
+  useEffect(() => {
+    if (!sheetsEnabled || didLoadSheets.current) return;
+    didLoadSheets.current = true;
+
+    setSyncStatus((current) => ({ ...current, loading: true, error: "" }));
+
+    getInitialData()
+      .then((data) => {
+        const nextSellers = normalizeSellers(data.sellers);
+        const nextCustomers = normalizeCustomers(data.customers);
+        const nextProducts = normalizeProducts(data.products);
+        const nextOrders = normalizeOrders(data.orders);
+
+        if (nextSellers.length > 0) {
+          setSellers(nextSellers);
+          setSelectedSeller(nextSellers[0].id);
+        }
+
+        if (nextCustomers.length > 0) {
+          setCustomers(nextCustomers);
+          setSelectedCustomer(nextCustomers[0].id);
+        }
+
+        if (nextProducts.length > 0) {
+          setProducts(nextProducts);
+          setDraftPrices(buildDraftPrices(nextProducts));
+        }
+
+        if (nextOrders.length > 0) {
+          setOrders(nextOrders);
+        }
+
+        markSynced();
+      })
+      .catch((error) => markSyncError(error))
+      .finally(() => {
+        setSyncStatus((current) => ({ ...current, loading: false }));
+      });
+  }, [sheetsEnabled]);
 
   const activeSeller = sellers.find((seller) => seller.id === selectedSeller) || sellers[0];
   const activeCustomer = customers.find((customer) => customer.id === selectedCustomer) || customers[0];
@@ -322,31 +379,147 @@ export default function PorkPOSFrontend() {
     };
   });
 
+  function buildDraftPrices(productRows) {
+    return productRows.reduce((draft, product) => {
+      draft[product.id] = String(product.price || 0);
+      return draft;
+    }, {});
+  }
+
+  function normalizeSellers(rows = []) {
+    return rows.map((seller) => ({
+      ...seller,
+      todayOrders: Number(seller.todayOrders || 0),
+      pin: String(seller.pin || ""),
+    }));
+  }
+
+  function normalizeCustomers(rows = []) {
+    return rows.map((customer) => ({
+      ...customer,
+      promotionValue: Number(customer.promotionValue || 0),
+    }));
+  }
+
+  function normalizeProducts(rows = []) {
+    return rows.map((product) => ({
+      ...product,
+      price: Number(product.price || 0),
+    }));
+  }
+
+  function normalizeOrders(rows = []) {
+    return rows.map((order) => ({
+      ...order,
+      total: Number(order.total || 0),
+      items: (order.items || []).map((item) => ({
+        ...item,
+        amount: Number(item.amount || 0),
+        weight: Number(item.weight || 0),
+        price: Number(item.price || 0),
+      })),
+    }));
+  }
+
+  function markSynced() {
+    setSyncStatus((current) => ({
+      ...current,
+      error: "",
+      lastSyncedAt: new Date().toLocaleTimeString("th-TH", {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+    }));
+  }
+
+  function markSyncError(error) {
+    setSyncStatus((current) => ({
+      ...current,
+      error: error?.message || "Google Sheets sync failed",
+    }));
+  }
+
+  async function runSheetSync(syncAction) {
+    if (!sheetsEnabled) return;
+
+    try {
+      setSyncStatus((current) => ({ ...current, error: "" }));
+      await syncAction();
+      markSynced();
+    } catch (error) {
+      markSyncError(error);
+    }
+  }
+
   function getOrderStatus(payment, delivery) {
     if (payment === "paid" && (delivery === "pickup" || delivery === "delivered")) return "completed";
     return "active";
   }
 
   function markPaid(orderId) {
+    const order = orders.find((item) => item.orderId === orderId);
+    const nextOrder = order
+      ? {
+          ...order,
+          paymentStatus: "paid",
+          orderStatus: getOrderStatus("paid", order.deliveryStatus),
+        }
+      : null;
+
     setOrders((current) =>
       current.map((order) => {
         if (order.orderId !== orderId) return order;
-        const nextOrder = { ...order, paymentStatus: "paid" };
-        nextOrder.orderStatus = getOrderStatus(nextOrder.paymentStatus, nextOrder.deliveryStatus);
-        return nextOrder;
+        return {
+          ...order,
+          paymentStatus: "paid",
+          orderStatus: getOrderStatus("paid", order.deliveryStatus),
+        };
       })
     );
+
+    if (nextOrder) {
+      runSheetSync(() =>
+        updateSheetOrderStatus({
+          orderId: nextOrder.orderId,
+          paymentStatus: nextOrder.paymentStatus,
+          deliveryStatus: nextOrder.deliveryStatus,
+          orderStatus: nextOrder.orderStatus,
+        })
+      );
+    }
   }
 
   function markDelivered(orderId) {
+    const order = orders.find((item) => item.orderId === orderId);
+    const nextOrder = order
+      ? {
+          ...order,
+          deliveryStatus: "delivered",
+          orderStatus: getOrderStatus(order.paymentStatus, "delivered"),
+        }
+      : null;
+
     setOrders((current) =>
       current.map((order) => {
         if (order.orderId !== orderId) return order;
-        const nextOrder = { ...order, deliveryStatus: "delivered" };
-        nextOrder.orderStatus = getOrderStatus(nextOrder.paymentStatus, nextOrder.deliveryStatus);
-        return nextOrder;
+        return {
+          ...order,
+          deliveryStatus: "delivered",
+          orderStatus: getOrderStatus(order.paymentStatus, "delivered"),
+        };
       })
     );
+
+    if (nextOrder) {
+      runSheetSync(() =>
+        updateSheetOrderStatus({
+          orderId: nextOrder.orderId,
+          paymentStatus: nextOrder.paymentStatus,
+          deliveryStatus: nextOrder.deliveryStatus,
+          orderStatus: nextOrder.orderStatus,
+        })
+      );
+    }
   }
 
   function openSavedOrder(orderId) {
@@ -436,6 +609,7 @@ export default function PorkPOSFrontend() {
     setNewSellerPin("");
     setShowAddSellerModal(false);
     setLoginError("");
+    runSheetSync(() => upsertSheetSeller({ ...newSeller, active: true }));
   }
 
   function deleteSeller(sellerId) {
@@ -473,6 +647,9 @@ export default function PorkPOSFrontend() {
       return;
     }
 
+    const updatedSeller = sellers.find((seller) => seller.id === editingSellerId);
+    const nextSeller = updatedSeller ? { ...updatedSeller, name: nextName, pin: nextPin } : null;
+
     setSellers((current) =>
       current.map((seller) =>
         seller.id === editingSellerId
@@ -485,6 +662,10 @@ export default function PorkPOSFrontend() {
     setEditingSellerId(null);
     setPin("");
     setLoginError("");
+
+    if (nextSeller) {
+      runSheetSync(() => upsertSheetSeller({ ...nextSeller, active: true }));
+    }
   }
 
   function addRegularCustomer() {
@@ -521,6 +702,7 @@ export default function PorkPOSFrontend() {
     setNewCustomerPhone("");
     setNewCustomerPromotion("");
     setShowAddCustomerModal(false);
+    runSheetSync(() => upsertSheetCustomer({ ...newCustomer, active: true }));
   }
 
   function deleteRegularCustomer(customerId) {
@@ -556,6 +738,18 @@ export default function PorkPOSFrontend() {
 
     const matchedNumber = nextPromotion.match(/[0-9]+/);
 
+    const currentCustomer = customers.find((customer) => customer.id === editingCustomerId);
+    const nextCustomer = currentCustomer
+      ? {
+          ...currentCustomer,
+          name: nextName,
+          phone: nextPhone,
+          promotion: nextPromotion || "ไม่มีโปร",
+          promotionType: nextPromotion.includes("%") ? "discount_percent" : nextPromotion.includes("บาท") ? "discount_amount" : "none",
+          promotionValue: Number(matchedNumber ? matchedNumber[0] : 0),
+        }
+      : null;
+
     setCustomers((current) =>
       current.map((customer) =>
         customer.id === editingCustomerId
@@ -573,6 +767,10 @@ export default function PorkPOSFrontend() {
 
     setShowEditCustomerModal(false);
     setEditingCustomerId(null);
+
+    if (nextCustomer) {
+      runSheetSync(() => upsertSheetCustomer({ ...nextCustomer, active: true }));
+    }
   }
 
   function saveMockOrder() {
@@ -602,6 +800,7 @@ export default function PorkPOSFrontend() {
       })),
     };
     setOrders((current) => [newOrder, ...current]);
+    runSheetSync(() => createSheetOrder(newOrder));
     setPage("orders");
   }
 
@@ -609,14 +808,38 @@ export default function PorkPOSFrontend() {
     const rawValue = draftPrices[productId] || "";
     const nextPrice = Number(rawValue || 0);
     setProducts((current) => current.map((product) => (product.id === productId ? { ...product, price: nextPrice } : product)));
+    runSheetSync(() =>
+      updateSheetProductPrice({
+        productId,
+        newPrice: nextPrice,
+        changedBy: activeSeller.name,
+      })
+    );
   }
 
   function saveAllDraftPrices() {
+    const nextProducts = products.map((product) => ({
+      ...product,
+      price: Number(draftPrices[product.id] || product.price || 0),
+    }));
+
     setProducts((current) =>
       current.map((product) => ({
         ...product,
         price: Number(draftPrices[product.id] || product.price || 0),
       }))
+    );
+
+    runSheetSync(() =>
+      Promise.all(
+        nextProducts.map((product) =>
+          updateSheetProductPrice({
+            productId: product.id,
+            newPrice: product.price,
+            changedBy: activeSeller.name,
+          })
+        )
+      )
     );
   }
 
@@ -745,6 +968,24 @@ export default function PorkPOSFrontend() {
               <div className="rounded-full bg-[#F7F7F7] px-4 py-2 text-xs font-bold text-[#777]">
                 Seller: <span className="text-[#222]">{activeSeller.name}</span>
               </div>
+              {syncStatus.enabled && (
+                <div
+                  className={`max-w-[240px] truncate rounded-full px-4 py-2 text-xs font-bold ${
+                    syncStatus.error
+                      ? "bg-[#FEF2F2] text-[#EF4444]"
+                      : "bg-[#ECFDF5] text-[#16A34A]"
+                  }`}
+                  title={syncStatus.error || (syncStatus.lastSyncedAt ? `Synced ${syncStatus.lastSyncedAt}` : "Google Sheets connected")}
+                >
+                  {syncStatus.loading
+                    ? "Sheets: syncing"
+                    : syncStatus.error
+                      ? `Sheets: ${syncStatus.error}`
+                      : syncStatus.lastSyncedAt
+                        ? `Sheets: ${syncStatus.lastSyncedAt}`
+                        : "Sheets: ready"}
+                </div>
+              )}
               <button onClick={() => setPage("login")} className="rounded-full border border-[#E5E5E5] px-4 py-2 text-xs font-black uppercase text-[#555] hover:border-[#D71920] hover:text-[#D71920]">
                 Switch
               </button>
