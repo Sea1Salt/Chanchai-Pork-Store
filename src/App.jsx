@@ -38,6 +38,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   createOrder as createSheetOrder,
+  deleteCustomer as deleteSheetCustomer,
+  deleteSeller as deleteSheetSeller,
   getInitialData,
   isGoogleSheetsConfigured,
   updateOrderStatus as updateSheetOrderStatus,
@@ -50,8 +52,6 @@ const SHEETS_CACHE_KEY = "pork-pos-google-sheets-cache-v2";
 
 export default function PorkPOSFrontend() {
   const defaultSellers = [
-    { id: "S001", name: "พี่ A", role: "Seller", todayOrders: 18, pin: "1234" },
-    { id: "S002", name: "พี่ B", role: "Seller", todayOrders: 12, pin: "5678" },
     { id: "S003", name: "Admin", role: "Admin", todayOrders: 31, pin: "0000" },
   ];
 
@@ -459,7 +459,7 @@ export default function PorkPOSFrontend() {
       setDraftPrices(buildDraftPrices(nextProducts));
     }
 
-    if (nextOrders.length > 0) {
+    if (Array.isArray(data.orders)) {
       setOrders(nextOrders);
     }
   }
@@ -689,6 +689,7 @@ export default function PorkPOSFrontend() {
       return;
     }
 
+    const deletedSeller = sellers.find((seller) => seller.id === sellerId);
     setSellers((current) => current.filter((seller) => seller.id !== sellerId));
 
     if (selectedSeller === sellerId) {
@@ -698,6 +699,10 @@ export default function PorkPOSFrontend() {
 
     setPin("");
     setLoginError("");
+
+    if (deletedSeller) {
+      runSheetSync(() => deleteSheetSeller(deletedSeller.id));
+    }
   }
 
   function openEditSeller(seller) {
@@ -780,11 +785,16 @@ export default function PorkPOSFrontend() {
       return;
     }
 
+    const deletedCustomer = customers.find((customer) => customer.id === customerId);
     setCustomers((current) => current.filter((customer) => customer.id !== customerId));
 
     if (selectedCustomer === customerId) {
       const nextCustomer = customers.find((customer) => customer.id !== customerId);
       if (nextCustomer) setSelectedCustomer(nextCustomer.id);
+    }
+
+    if (deletedCustomer) {
+      runSheetSync(() => deleteSheetCustomer(deletedCustomer.id));
     }
   }
 

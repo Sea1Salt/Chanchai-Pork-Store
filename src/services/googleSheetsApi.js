@@ -25,6 +25,14 @@ export async function upsertSeller(seller) {
   return request("upsertSeller", { seller });
 }
 
+export async function deleteCustomer(id) {
+  return request("deleteCustomer", { id });
+}
+
+export async function deleteSeller(id) {
+  return request("deleteSeller", { id });
+}
+
 export async function updateProductPrice(payload) {
   return request("updateProductPrice", payload);
 }

@@ -93,6 +93,8 @@ function handleRequest_(event) {
     if (action === "updateOrderStatus") return json_(updateOrderStatus_(payload));
     if (action === "upsertCustomer") return json_(upsertRow_("Customers", "id", payload.customer));
     if (action === "upsertSeller") return json_(upsertRow_("Sellers", "id", payload.seller));
+    if (action === "deleteCustomer") return json_(deleteRow_("Customers", "id", payload.id));
+    if (action === "deleteSeller") return json_(deleteRow_("Sellers", "id", payload.id));
     if (action === "updateProductPrice") return json_(updateProductPrice_(payload));
     if (action === "setupDatabase") return json_(setupDatabase());
 
@@ -210,6 +212,23 @@ function upsertRow_(sheetName, keyName, data) {
   }
 
   return { ok: true, id: data[keyName] };
+}
+
+function deleteRow_(sheetName, keyName, keyValue) {
+  if (!keyValue) throw new Error(`Missing ${sheetName}.${keyName}`);
+
+  const sheet = getSheet_(sheetName);
+  const headers = SHEETS[sheetName];
+  const rows = sheet.getDataRange().getValues();
+  const keyIndex = headers.indexOf(keyName);
+  const rowIndex = rows.findIndex((row, index) => index > 0 && String(row[keyIndex]) === String(keyValue));
+
+  if (rowIndex === -1) {
+    return { ok: true, id: keyValue, deleted: false };
+  }
+
+  sheet.deleteRow(rowIndex + 1);
+  return { ok: true, id: keyValue, deleted: true };
 }
 
 function appendObject_(sheet, headers, data) {
