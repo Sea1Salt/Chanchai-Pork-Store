@@ -46,7 +46,7 @@ import {
   upsertSeller as upsertSheetSeller,
 } from "@/services/googleSheetsApi";
 
-const SHEETS_CACHE_KEY = "pork-pos-google-sheets-cache";
+const SHEETS_CACHE_KEY = "pork-pos-google-sheets-cache-v2";
 
 export default function PorkPOSFrontend() {
   const defaultSellers = [
@@ -376,25 +376,49 @@ export default function PorkPOSFrontend() {
   }
 
   function normalizeSellers(rows = []) {
-    return rows.map((seller) => ({
+    return uniqueById(rows).map((seller) => ({
       ...seller,
+      id: String(seller.id || ""),
       todayOrders: Number(seller.todayOrders || 0),
       pin: String(seller.pin || ""),
     }));
   }
 
   function normalizeCustomers(rows = []) {
-    return rows.map((customer) => ({
+    return uniqueById(rows).map((customer) => ({
       ...customer,
+      id: String(customer.id || ""),
       promotionValue: Number(customer.promotionValue || 0),
     }));
   }
 
   function normalizeProducts(rows = []) {
-    return rows.map((product) => ({
+    return uniqueById(rows).map((product) => ({
       ...product,
+      id: String(product.id || ""),
       price: Number(product.price || 0),
     }));
+  }
+
+  function uniqueById(rows = []) {
+    const byId = new Map();
+    rows.forEach((row) => {
+      if (!row?.id) return;
+      byId.set(String(row.id), row);
+    });
+    return Array.from(byId.values());
+  }
+
+  function getNextEntityId(rows, prefix) {
+    const maxNumber = rows.reduce((max, row) => {
+      const id = String(row?.id || "");
+      if (!id.startsWith(prefix)) return max;
+
+      const numericPart = Number(id.slice(prefix.length));
+      return Number.isFinite(numericPart) ? Math.max(max, numericPart) : max;
+    }, 0);
+
+    return `${prefix}${String(maxNumber + 1).padStart(3, "0")}`;
   }
 
   function normalizeOrders(rows = []) {
@@ -642,9 +666,8 @@ export default function PorkPOSFrontend() {
       return;
     }
 
-    const nextIndex = sellers.length + 1;
     const newSeller = {
-      id: `S${String(nextIndex).padStart(3, "0")}`,
+      id: getNextEntityId(sellers, "S"),
       name: newSellerName.trim(),
       role: "Seller",
       todayOrders: 0,
@@ -729,11 +752,10 @@ export default function PorkPOSFrontend() {
       return;
     }
 
-    const nextIndex = customers.length + 1;
     const promotionText = customerPromotionValue || "ไม่มีโปร";
     const matchedNumber = promotionText.match(/[0-9]+/);
     const newCustomer = {
-      id: `C${String(nextIndex).padStart(3, "0")}`,
+      id: getNextEntityId(customers, "C"),
       name: customerNameValue,
       phone: customerPhoneValue,
       address: "-",
