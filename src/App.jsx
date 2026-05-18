@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+﻿import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Store,
   UserRound,
   LockKeyhole,
+  ArrowLeft,
   ArrowRight,
   Search,
   Plus,
@@ -186,6 +187,8 @@ export default function PorkPOSFrontend() {
   const [orderSearch, setOrderSearch] = useState("");
   const sheetsEnabled = isGoogleSheetsConfigured();
   const didLoadSheets = useRef(false);
+  const receiptRef = useRef(null);
+  const [receiptBusy, setReceiptBusy] = useState(false);
   const [syncStatus, setSyncStatus] = useState({
     enabled: sheetsEnabled,
     loading: false,
@@ -868,10 +871,7 @@ export default function PorkPOSFrontend() {
   }
 
   function saveMockOrder() {
-    const deliveryAddressInput = document.getElementById("checkout-delivery-address");
-    const orderNoteInput = document.getElementById("checkout-order-note");
-    const finalDeliveryAddress = deliveryAddressInput ? deliveryAddressInput.value.trim() : deliveryAddress;
-    const finalOrderNote = orderNoteInput ? orderNoteInput.value.trim() : orderNote;
+    const { deliveryAddress: finalDeliveryAddress, note: finalOrderNote } = syncCheckoutMemoFromInputs();
 
     const newOrder = {
       orderId: `ORD-20260515-${String(orders.length + 1).padStart(3, "0")}`,
@@ -898,9 +898,96 @@ export default function PorkPOSFrontend() {
     setPage("orders");
   }
 
+  function goToFreshSale() {
+    const emptyItems = buildEmptyProductAmounts(products);
+    setOrderItems(emptyItems);
+    setDraftOrderItems(emptyItems);
+    setPaymentStatus("paid");
+    setDeliveryStatus("pickup");
+    setDeliveryAddress("");
+    setOrderNote("");
+    setSelectedViewOrderId(null);
+    setPage("sell");
+  }
+
+  function getCheckoutMemo() {
+    const deliveryAddressInput = document.getElementById("checkout-delivery-address");
+    const orderNoteInput = document.getElementById("checkout-order-note");
+
+    return {
+      deliveryAddress: deliveryAddressInput ? deliveryAddressInput.value.trim() : deliveryAddress,
+      note: orderNoteInput ? orderNoteInput.value.trim() : orderNote,
+    };
+  }
+
+  function syncCheckoutMemoFromInputs() {
+    const memo = getCheckoutMemo();
+    setDeliveryAddress(memo.deliveryAddress);
+    setOrderNote(memo.note);
+    return memo;
+  }
+
+  function printReceipt() {
+    syncCheckoutMemoFromInputs();
+    window.setTimeout(() => window.print(), 0);
+  }
+
+  async function exportReceiptPdf(orderId) {
+    const receiptElement = receiptRef.current;
+    if (!receiptElement || receiptBusy) return;
+
+    syncCheckoutMemoFromInputs();
+    setReceiptBusy(true);
+
+    try {
+      const [{ default: html2canvas }, { default: jsPDF }] = await Promise.all([
+        import("html2canvas"),
+        import("jspdf"),
+      ]);
+
+      await new Promise((resolve) => window.setTimeout(resolve, 50));
+
+      const canvas = await html2canvas(receiptElement, {
+        backgroundColor: "#ffffff",
+        scale: 2,
+        useCORS: true,
+      });
+      const imageData = canvas.toDataURL("image/png");
+      const pdf = new jsPDF({
+        orientation: "portrait",
+        unit: "mm",
+        format: "a4",
+      });
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const imageWidth = pageWidth - 16;
+      const imageHeight = (canvas.height * imageWidth) / canvas.width;
+      let heightLeft = imageHeight;
+      let position = 8;
+
+      pdf.addImage(imageData, "PNG", 8, position, imageWidth, imageHeight);
+      heightLeft -= pageHeight - 16;
+
+      while (heightLeft > 0) {
+        position = heightLeft - imageHeight + 8;
+        pdf.addPage();
+        pdf.addImage(imageData, "PNG", 8, position, imageWidth, imageHeight);
+        heightLeft -= pageHeight - 16;
+      }
+
+      pdf.save(`${orderId}.pdf`);
+    } finally {
+      setReceiptBusy(false);
+    }
+  }
+
   function updateProductPrice(productId) {
-    const rawValue = draftPrices[productId] || "";
+    const rawValue = readDraftPrice(productId);
     const nextPrice = Number(rawValue || 0);
+    setDraftPrices((current) => ({
+      ...current,
+      [productId]: rawValue,
+    }));
     setProducts((current) => current.map((product) => (product.id === productId ? { ...product, price: nextPrice } : product)));
     runSheetSync(() =>
       updateSheetProductPrice({
@@ -912,15 +999,21 @@ export default function PorkPOSFrontend() {
   }
 
   function saveAllDraftPrices() {
+    const nextDraftPrices = products.reduce((draft, product) => {
+      draft[product.id] = readDraftPrice(product.id);
+      return draft;
+    }, {});
+
     const nextProducts = products.map((product) => ({
       ...product,
-      price: Number(draftPrices[product.id] || product.price || 0),
+      price: Number(nextDraftPrices[product.id] || product.price || 0),
     }));
 
+    setDraftPrices(nextDraftPrices);
     setProducts((current) =>
       current.map((product) => ({
         ...product,
-        price: Number(draftPrices[product.id] || product.price || 0),
+        price: Number(nextDraftPrices[product.id] || product.price || 0),
       }))
     );
 
@@ -937,6 +1030,17 @@ export default function PorkPOSFrontend() {
     );
   }
 
+  function readDraftPrice(productId) {
+    const input = document.getElementById(`price-input-${productId}`);
+    const rawValue = String(input ? input.value : draftPrices[productId] || "").replace(/[^0-9.]/g, "");
+
+    if (input) {
+      input.value = rawValue;
+    }
+
+    return rawValue;
+  }
+
   function copyLastWeekPrices() {
     setProducts(defaultProducts);
     const nextDraftPrices = {};
@@ -944,6 +1048,54 @@ export default function PorkPOSFrontend() {
       nextDraftPrices[product.id] = String(product.price);
     });
     setDraftPrices(nextDraftPrices);
+  }
+
+  function PrintableReceipt({ orderId }) {
+    const receiptCustomerName = customerType === "regular" ? activeCustomer.name : "ขาจร";
+    const receiptCustomerPhone = customerType === "regular" ? activeCustomer.phone : "-";
+
+    return (
+      <div className="receipt-paper">
+        <div className="receipt-header">
+          <p className="receipt-eyebrow">FRESH MEAT POS</p>
+          <h1>PORK POS</h1>
+          <p>{orderId}</p>
+        </div>
+
+        <div className="receipt-meta">
+          <div><span>ผู้ขาย</span><b>{activeSeller.name}</b></div>
+          <div><span>ลูกค้า</span><b>{receiptCustomerName}</b></div>
+          <div><span>เบอร์</span><b>{receiptCustomerPhone}</b></div>
+          <div><span>สถานะชำระเงิน</span><b>{statusLabel[paymentStatus] || paymentStatus}</b></div>
+          <div><span>สถานะจัดส่ง</span><b>{statusLabel[deliveryStatus] || deliveryStatus}</b></div>
+        </div>
+
+        <div className="receipt-lines">
+          {selectedProducts.map((product, index) => (
+            <div key={product.id} className="receipt-line">
+              <div>
+                <b>{index + 1}. {product.name}</b>
+                <span>{product.weight.toFixed(3)} กก. x {product.price} บาท/กก.</span>
+              </div>
+              <strong>฿{product.amount.toLocaleString()}</strong>
+            </div>
+          ))}
+        </div>
+
+        <div className="receipt-total">
+          <div><span>รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div>
+          <div><span>ส่วนลด</span><b>- ฿{discount.toLocaleString()}</b></div>
+          <div className="receipt-grand"><span>รวมสุทธิ</span><b>฿{netTotal.toLocaleString()}</b></div>
+        </div>
+
+        {(deliveryAddress || orderNote) && (
+          <div className="receipt-note">
+            {deliveryAddress && <p><b>ที่อยู่:</b> {deliveryAddress}</p>}
+            {orderNote && <p><b>Note:</b> {orderNote}</p>}
+          </div>
+        )}
+      </div>
+    );
   }
 
   function StatusBadge({ value }) {
@@ -1821,8 +1973,71 @@ export default function PorkPOSFrontend() {
       <AppShell>
         <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between"><PageTitle title="สรุปบิล / Checkout" subtitle="ตรวจรายการ เลือกสถานะ แล้วบันทึกบิล" compact /><div className="rounded-2xl bg-white px-4 py-2 text-sm font-bold text-[#777] shadow-sm">เลขที่บิล: <span className="text-[#222]">{orderId}</span></div></div>
         <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
-          <section className="space-y-6"><CardBlock title="ข้อมูลบิล"><div className="grid gap-4 md:grid-cols-3"><InfoBox label="ผู้ขาย" value={activeSeller.name} /><InfoBox label="ลูกค้า" value={customerType === "regular" ? activeCustomer.name : "ขาจร"} /><InfoBox label="เบอร์" value={customerType === "regular" ? activeCustomer.phone : "-"} /></div></CardBlock><CardBlock title="รายการสินค้า"><div className="space-y-3">{selectedProducts.map((product, index) => <div key={product.id} className="grid gap-3 rounded-2xl border border-[#ECECEC] p-4 md:grid-cols-[44px_1fr_auto] md:items-center"><div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#D71920] text-sm font-black text-white">{index + 1}</div><div><b>{product.name}</b><p className="text-sm text-[#777]">{product.weight.toFixed(3)} กก. x {product.price} บาท/กก.</p></div><b className="text-right text-lg">฿{product.amount.toLocaleString()}</b></div>)}</div></CardBlock><CardBlock title="สถานะบิล"><div className="space-y-6"><div><p className="mb-3 font-black uppercase">สถานะชำระเงิน</p><div className="grid gap-3 sm:grid-cols-2"><StatusButton active={paymentStatus === "paid"} color="green" onClick={() => setPaymentStatus("paid")}>จ่ายแล้ว</StatusButton><StatusButton active={paymentStatus === "unpaid"} color="red" onClick={() => setPaymentStatus("unpaid")}>ยังไม่จ่าย</StatusButton></div></div><div><p className="mb-3 font-black uppercase">สถานะจัดส่ง</p><div className="grid gap-3 md:grid-cols-3"><StatusButton active={deliveryStatus === "pickup"} color="blue" onClick={() => setDeliveryStatus("pickup")}>รับเอง</StatusButton><StatusButton active={deliveryStatus === "pending"} color="orange" onClick={() => setDeliveryStatus("pending")}>รอจัดส่ง</StatusButton><StatusButton active={deliveryStatus === "delivered"} color="green" onClick={() => setDeliveryStatus("delivered")}>ส่งแล้ว</StatusButton></div></div>{(deliveryStatus === "pending" || deliveryStatus === "delivered") && <textarea id="checkout-delivery-address" defaultValue={deliveryAddress} placeholder="ที่อยู่จัดส่ง / หมายเหตุการส่ง" className="min-h-[90px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]" />}<textarea id="checkout-order-note" defaultValue={orderNote} placeholder="หมายเหตุในบิล เช่น หั่นบาง / ฝากส่งเย็นนี้" className="min-h-[90px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]" /></div></CardBlock></section>
-          <aside className="lg:sticky lg:top-24 lg:self-start"><Card className="overflow-hidden rounded-3xl border bg-white shadow-lg"><div className="bg-[#D71920] p-6 text-white"><p className="text-sm text-white/75">ยอดรวมสุทธิ</p><p className="mt-2 text-5xl font-black">฿{netTotal.toLocaleString()}</p><p className="mt-3 text-sm text-white/80">{orderId}</p></div><CardContent className="p-6"><div className="rounded-2xl bg-[#F7F7F7] p-4"><div className="flex justify-between text-sm"><span className="text-[#777]">รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div><div className="mt-2 flex justify-between text-sm"><span className="text-[#777]">ส่วนลด</span><b className="text-[#D71920]">- ฿{discount.toLocaleString()}</b></div><div className="mt-3 flex justify-between border-t pt-3"><b>รวมสุทธิ</b><b className="text-[#D71920]">฿{netTotal.toLocaleString()}</b></div></div><div className="mt-5 grid gap-3"><div className="rounded-2xl border p-4"><p className="text-sm text-[#777]">สถานะชำระเงิน</p><div className="mt-2"><StatusBadge value={paymentStatus} /></div></div><div className="rounded-2xl border p-4"><p className="text-sm text-[#777]">สถานะจัดส่ง</p><div className="mt-2"><StatusBadge value={deliveryStatus} /></div></div></div><Button onClick={saveMockOrder} className="mt-5 h-12 w-full rounded-2xl bg-[#D71920] text-base font-black uppercase hover:bg-[#B9151B]">บันทึกบิล Mock</Button><div className="mt-3 grid grid-cols-2 gap-3"><Button variant="outline" className="h-12 rounded-2xl font-bold"><FileText size={17} className="mr-2" />ออก PDF</Button><Button variant="outline" className="h-12 rounded-2xl font-bold"><Printer size={17} className="mr-2" />พิมพ์</Button></div><p className="mt-4 rounded-2xl bg-[#F7F7F7] p-4 text-xs leading-6 text-[#777]">ตอนนี้เป็น frontend mock เท่านั้น ปุ่ม PDF/Print/Google Sheets ยังไม่ได้เชื่อม backend จริง</p></CardContent></Card></aside>
+          <section className="space-y-6">
+            <CardBlock title="ข้อมูลบิล">
+              <div className="grid gap-4 md:grid-cols-3">
+                <InfoBox label="ผู้ขาย" value={activeSeller.name} />
+                <InfoBox label="ลูกค้า" value={customerType === "regular" ? activeCustomer.name : "ขาจร"} />
+                <InfoBox label="เบอร์" value={customerType === "regular" ? activeCustomer.phone : "-"} />
+              </div>
+            </CardBlock>
+            <CardBlock title="รายการสินค้า">
+              <div className="space-y-3">
+                {selectedProducts.map((product, index) => (
+                  <div key={product.id} className="grid grid-cols-[88px_1fr] gap-3 rounded-2xl border border-[#ECECEC] p-4 md:grid-cols-[104px_1fr_auto] md:items-center">
+                    <div className="relative h-20 overflow-hidden rounded-2xl bg-[#F7F7F7] md:h-24">
+                      <MeatImage type={product.imageKey} label={product.name} />
+                      <span className="absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-[#D71920] text-xs font-black text-white shadow">{index + 1}</span>
+                    </div>
+                    <div>
+                      <b>{product.name}</b>
+                      <p className="text-sm text-[#777]">{product.weight.toFixed(3)} กก. x {product.price} บาท/กก.</p>
+                    </div>
+                    <b className="col-span-2 text-right text-lg md:col-span-1">฿{product.amount.toLocaleString()}</b>
+                  </div>
+                ))}
+              </div>
+            </CardBlock>
+            <CardBlock title="สถานะบิล">
+              <div className="space-y-6">
+                <div>
+                  <p className="mb-3 font-black uppercase">สถานะชำระเงิน</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <StatusButton active={paymentStatus === "paid"} color="green" onClick={() => setPaymentStatus("paid")}>จ่ายแล้ว</StatusButton>
+                    <StatusButton active={paymentStatus === "unpaid"} color="red" onClick={() => setPaymentStatus("unpaid")}>ยังไม่จ่าย</StatusButton>
+                  </div>
+                </div>
+                <div>
+                  <p className="mb-3 font-black uppercase">สถานะจัดส่ง</p>
+                  <div className="grid gap-3 md:grid-cols-3">
+                    <StatusButton active={deliveryStatus === "pickup"} color="blue" onClick={() => setDeliveryStatus("pickup")}>รับเอง</StatusButton>
+                    <StatusButton active={deliveryStatus === "pending"} color="orange" onClick={() => setDeliveryStatus("pending")}>รอจัดส่ง</StatusButton>
+                    <StatusButton active={deliveryStatus === "delivered"} color="green" onClick={() => setDeliveryStatus("delivered")}>ส่งแล้ว</StatusButton>
+                  </div>
+                </div>
+                {(deliveryStatus === "pending" || deliveryStatus === "delivered") && (
+                  <textarea
+                    id="checkout-delivery-address"
+                    defaultValue={deliveryAddress}
+                    onChange={(event) => setDeliveryAddress(event.target.value)}
+                    placeholder="ที่อยู่จัดส่ง / หมายเหตุการส่ง"
+                    className="min-h-[90px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]"
+                  />
+                )}
+                <textarea
+                  id="checkout-order-note"
+                  defaultValue={orderNote}
+                  onChange={(event) => setOrderNote(event.target.value)}
+                  placeholder="หมายเหตุในบิล เช่น หั่นบาง / ฝากส่งเย็นนี้"
+                  className="min-h-[90px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]"
+                />
+              </div>
+            </CardBlock>
+          </section>
+          <div ref={receiptRef} className="receipt-print-surface" aria-hidden="true">
+            <PrintableReceipt orderId={orderId} />
+          </div>
+          <aside className="lg:sticky lg:top-24 lg:self-start"><Card className="overflow-hidden rounded-3xl border bg-white shadow-lg"><div className="bg-[#D71920] p-6 text-white"><p className="text-sm text-white/75">ยอดรวมสุทธิ</p><p className="mt-2 text-5xl font-black">฿{netTotal.toLocaleString()}</p><p className="mt-3 text-sm text-white/80">{orderId}</p></div><CardContent className="p-6"><div className="rounded-2xl bg-[#F7F7F7] p-4"><div className="flex justify-between text-sm"><span className="text-[#777]">รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div><div className="mt-2 flex justify-between text-sm"><span className="text-[#777]">ส่วนลด</span><b className="text-[#D71920]">- ฿{discount.toLocaleString()}</b></div><div className="mt-3 flex justify-between border-t pt-3"><b>รวมสุทธิ</b><b className="text-[#D71920]">฿{netTotal.toLocaleString()}</b></div></div><div className="mt-5 grid gap-3"><div className="rounded-2xl border p-4"><p className="text-sm text-[#777]">สถานะชำระเงิน</p><div className="mt-2"><StatusBadge value={paymentStatus} /></div></div><div className="rounded-2xl border p-4"><p className="text-sm text-[#777]">สถานะจัดส่ง</p><div className="mt-2"><StatusBadge value={deliveryStatus} /></div></div></div><Button onClick={saveMockOrder} className="mt-5 h-12 w-full rounded-2xl bg-[#D71920] text-base font-black uppercase hover:bg-[#B9151B]">บันทึกบิล Mock</Button><div className="mt-3 grid grid-cols-2 gap-3"><Button onClick={() => exportReceiptPdf(orderId)} disabled={receiptBusy || selectedProducts.length === 0} variant="outline" className="h-12 rounded-2xl font-bold disabled:opacity-50"><FileText size={17} className="mr-2" />{receiptBusy ? "กำลังทำ PDF" : "ออก PDF"}</Button><Button onClick={printReceipt} disabled={selectedProducts.length === 0} variant="outline" className="h-12 rounded-2xl font-bold disabled:opacity-50"><Printer size={17} className="mr-2" />พิมพ์</Button></div><p className="mt-4 rounded-2xl bg-[#F7F7F7] p-4 text-xs leading-6 text-[#777]">PDF/Print ใช้ข้อมูลบิลปัจจุบัน ส่วนปุ่มบันทึกบิลจะส่งข้อมูลไป Google Sheets เมื่อเชื่อมต่ออยู่</p></CardContent></Card></aside>
         </div>
       </AppShell>
     );
@@ -1832,7 +2047,13 @@ export default function PorkPOSFrontend() {
     const filters = [["all", "ทั้งหมด"], ["needs_action", "ต้องดำเนินการ"], ["completed", "สำเร็จแล้ว"], ["unpaid", "ยังไม่จ่าย"], ["pending", "รอจัดส่ง"], ["pickup", "รับเอง"], ["delivered", "ส่งแล้ว"], ["cancelled", "ยกเลิก"]];
     return (
       <AppShell>
-        <PageTitle title="รายการติดตามบิล" subtitle="ดูบิลค้าง บิลสำเร็จ และติ๊กสถานะย้อนหลัง" />
+        <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <PageTitle title="รายการติดตามบิล" subtitle="ดูบิลค้าง บิลสำเร็จ และติ๊กสถานะย้อนหลัง" compact />
+          <Button onClick={goToFreshSale} variant="outline" className="h-12 rounded-2xl border-[#2563EB] px-5 font-black text-[#2563EB] hover:bg-[#EFF6FF]">
+            <ArrowLeft size={18} className="mr-2" />
+            กลับไปเลือกรายการ
+          </Button>
+        </div>
         <Card className="mb-6 rounded-3xl border bg-white shadow-sm"><CardContent className="space-y-4 p-5"><div className="relative"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-[#777]" size={19} /><Input value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} placeholder="ค้นหาเลขบิล ลูกค้า เบอร์ หรือผู้ขาย" className="h-12 rounded-2xl border-[#DDD] pl-12 focus-visible:ring-[#D71920]" /></div><div className="flex flex-wrap gap-2">{filters.map(([id, label]) => <button key={id} onClick={() => setOrderFilter(id)} className={`rounded-full px-4 py-2 text-sm font-bold ${orderFilter === id ? "bg-[#D71920] text-white" : "bg-[#F3F3F3] text-[#777]"}`}>{label}</button>)}</div></CardContent></Card>
         <div className="grid gap-4 lg:grid-cols-2">{filteredOrders.map((order) => <Card key={order.orderId} className="rounded-3xl border bg-white shadow-sm"><CardContent className="p-5"><div className="mb-4 flex items-start justify-between gap-3"><div><h3 className="text-xl font-black">{order.orderId}</h3><p className="mt-1 text-sm text-[#777]">{order.customerName} · {order.time} · {order.seller}</p></div><div className="text-right"><p className="text-2xl font-black text-[#D71920]">฿{order.total.toLocaleString()}</p><StatusBadge value={order.orderStatus} /></div></div><div className="mb-4 flex flex-wrap gap-2"><StatusBadge value={order.paymentStatus} /><StatusBadge value={order.deliveryStatus} /></div><div className="flex flex-wrap gap-2">{order.paymentStatus === "unpaid" && <Button onClick={() => markPaid(order.orderId)} className="rounded-2xl bg-[#22C55E] font-bold hover:bg-[#16A34A]"><CheckCircle2 size={17} className="mr-2" />ติ๊กจ่ายแล้ว</Button>}{order.deliveryStatus === "pending" && <Button onClick={() => markDelivered(order.orderId)} className="rounded-2xl bg-[#F59E0B] font-bold hover:bg-[#D97706]"><Truck size={17} className="mr-2" />ติ๊กส่งแล้ว</Button>}<Button onClick={() => openSavedOrder(order.orderId)} variant="outline" className="rounded-2xl font-bold"><FileText size={17} className="mr-2" />ดูบิล</Button><Button variant="outline" className="rounded-2xl font-bold"><Printer size={17} className="mr-2" />พิมพ์ซ้ำ</Button></div></CardContent></Card>)}</div>
 
@@ -2023,6 +2244,7 @@ export default function PorkPOSFrontend() {
                         ตั้งราคาต่อกิโลใหม่
                       </label>
                       <Input
+                        id={`price-input-${product.id}`}
                         defaultValue={draftPrices[product.id]}
                         onBlur={(event) => {
                           const cleanValue = event.target.value.replace(/[^0-9.]/g, "");
@@ -2046,25 +2268,7 @@ export default function PorkPOSFrontend() {
                     </div>
 
                     <Button
-                      onClick={(event) => {
-                        const input = event.currentTarget.parentElement?.querySelector("input");
-                        const rawValue = input ? input.value.replace(/[^0-9.]/g, "") : draftPrices[product.id];
-
-                        if (input) input.value = rawValue;
-
-                        setDraftPrices((current) => ({
-                          ...current,
-                          [product.id]: rawValue,
-                        }));
-
-                        setProducts((current) =>
-                          current.map((item) =>
-                            item.id === product.id
-                              ? { ...item, price: Number(rawValue || 0) }
-                              : item
-                          )
-                        );
-                      }}
+                      onClick={() => updateProductPrice(product.id)}
                       className="h-11 w-full rounded-2xl bg-[#D71920] font-black uppercase hover:bg-[#B9151B]"
                     >
                       บันทึกราคาสินค้านี้
@@ -2281,3 +2485,7 @@ export default function PorkPOSFrontend() {
 
   return null;
 }
+
+
+
+
