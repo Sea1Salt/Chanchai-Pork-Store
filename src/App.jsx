@@ -940,7 +940,7 @@ export default function PorkPOSFrontend() {
     setReceiptBusy(true);
 
     try {
-      const [{ default: html2canvas }, { default: jsPDF }] = await Promise.all([
+      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
         import("html2canvas"),
         import("jspdf"),
       ]);
@@ -960,20 +960,7 @@ export default function PorkPOSFrontend() {
       });
       const pageWidth = pdf.internal.pageSize.getWidth();
       const pageHeight = pdf.internal.pageSize.getHeight();
-      const imageWidth = pageWidth - 16;
-      const imageHeight = (canvas.height * imageWidth) / canvas.width;
-      let heightLeft = imageHeight;
-      let position = 8;
-
-      pdf.addImage(imageData, "PNG", 8, position, imageWidth, imageHeight);
-      heightLeft -= pageHeight - 16;
-
-      while (heightLeft > 0) {
-        position = heightLeft - imageHeight + 8;
-        pdf.addPage();
-        pdf.addImage(imageData, "PNG", 8, position, imageWidth, imageHeight);
-        heightLeft -= pageHeight - 16;
-      }
+      pdf.addImage(imageData, "PNG", 0, 0, pageWidth, pageHeight);
 
       pdf.save(`${orderId}.pdf`);
     } finally {
@@ -1053,47 +1040,95 @@ export default function PorkPOSFrontend() {
   function PrintableReceipt({ orderId }) {
     const receiptCustomerName = customerType === "regular" ? activeCustomer.name : "ขาจร";
     const receiptCustomerPhone = customerType === "regular" ? activeCustomer.phone : "-";
+    const receiptAddress = customerType === "regular" ? activeCustomer.address || deliveryAddress || "-" : deliveryAddress || "-";
+    const receiptDate = new Date().toLocaleDateString("th-TH", {
+      day: "numeric",
+      month: "numeric",
+      year: "numeric",
+    });
 
     return (
       <div className="receipt-paper">
-        <div className="receipt-header">
-          <p className="receipt-eyebrow">FRESH MEAT POS</p>
-          <h1>PORK POS</h1>
-          <p>{orderId}</p>
-        </div>
+        <div className="receipt-titlebar">ใบเสร็จรับเงิน</div>
 
-        <div className="receipt-meta">
-          <div><span>ผู้ขาย</span><b>{activeSeller.name}</b></div>
-          <div><span>ลูกค้า</span><b>{receiptCustomerName}</b></div>
-          <div><span>เบอร์</span><b>{receiptCustomerPhone}</b></div>
-          <div><span>สถานะชำระเงิน</span><b>{statusLabel[paymentStatus] || paymentStatus}</b></div>
-          <div><span>สถานะจัดส่ง</span><b>{statusLabel[deliveryStatus] || deliveryStatus}</b></div>
-        </div>
-
-        <div className="receipt-lines">
-          {selectedProducts.map((product, index) => (
-            <div key={product.id} className="receipt-line">
-              <div>
-                <b>{index + 1}. {product.name}</b>
-                <span>{product.weight.toFixed(3)} กก. x {product.price} บาท/กก.</span>
-              </div>
-              <strong>฿{product.amount.toLocaleString()}</strong>
+        <div className="receipt-info-grid">
+          <div>
+            <h2>ข้อมูลลูกค้า</h2>
+            <div className="receipt-field-grid">
+              <span>ชื่อลูกค้า</span>
+              <b>{receiptCustomerName}</b>
+              <span>เบอร์โทรศัพท์</span>
+              <b>{receiptCustomerPhone}</b>
+              <span>ที่อยู่</span>
+              <b>{receiptAddress}</b>
             </div>
-          ))}
-        </div>
-
-        <div className="receipt-total">
-          <div><span>รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div>
-          <div><span>ส่วนลด</span><b>- ฿{discount.toLocaleString()}</b></div>
-          <div className="receipt-grand"><span>รวมสุทธิ</span><b>฿{netTotal.toLocaleString()}</b></div>
-        </div>
-
-        {(deliveryAddress || orderNote) && (
-          <div className="receipt-note">
-            {deliveryAddress && <p><b>ที่อยู่:</b> {deliveryAddress}</p>}
-            {orderNote && <p><b>Note:</b> {orderNote}</p>}
           </div>
-        )}
+
+          <div className="receipt-document-info">
+            <div>
+              <span>เลขที่ใบเสร็จรับเงิน</span>
+              <b>{orderId}</b>
+            </div>
+            <div>
+              <span>เลขที่อ้างอิง</span>
+              <b>-</b>
+            </div>
+            <div>
+              <span>วันที่ชำระเงิน</span>
+              <b>{receiptDate}</b>
+            </div>
+            <div>
+              <span>ผู้ขาย</span>
+              <b>{activeSeller.name}</b>
+            </div>
+          </div>
+        </div>
+
+        <table className="receipt-table">
+          <thead>
+            <tr>
+              <th>ลำดับ</th>
+              <th>รายการสินค้า</th>
+              <th>จำนวน</th>
+              <th>ราคา/หน่วย</th>
+              <th>ราคารวม</th>
+            </tr>
+          </thead>
+          <tbody>
+            {selectedProducts.map((product, index) => (
+              <tr key={product.id}>
+                <td>{index + 1}</td>
+                <td>{product.name}</td>
+                <td>{product.weight.toFixed(3)} กก.</td>
+                <td>{product.price.toLocaleString()} บาท/กก.</td>
+                <td>{product.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <div className="receipt-summary-panel">
+          <div className="receipt-summary-row">
+            <span>รวมเป็นเงิน</span>
+            <b>{subtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
+          </div>
+          <div className="receipt-summary-row">
+            <span>ส่วนลด</span>
+            <b>{discount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
+          </div>
+        </div>
+
+        <div className="receipt-grand-total">
+          <span>รวมเป็นเงินทั้งสิ้น</span>
+          <b>{netTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
+        </div>
+
+        <div className="receipt-status-note">
+          <span>สถานะชำระเงิน: {statusLabel[paymentStatus] || paymentStatus}</span>
+          <span>สถานะจัดส่ง: {statusLabel[deliveryStatus] || deliveryStatus}</span>
+        </div>
+
+        {orderNote && <p className="receipt-bottom-note">หมายเหตุ: {orderNote}</p>}
       </div>
     );
   }
