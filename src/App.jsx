@@ -46,6 +46,8 @@ import {
   upsertSeller as upsertSheetSeller,
 } from "@/services/googleSheetsApi";
 
+const SHEETS_CACHE_KEY = "pork-pos-google-sheets-cache";
+
 export default function PorkPOSFrontend() {
   const defaultSellers = [
     { id: "S001", name: "พี่ A", role: "Seller", todayOrders: 18, pin: "1234" },
@@ -207,34 +209,21 @@ export default function PorkPOSFrontend() {
     if (!sheetsEnabled || didLoadSheets.current) return;
     didLoadSheets.current = true;
 
+    const cachedData = readSheetsCache();
+    if (cachedData) {
+      applyInitialData(cachedData);
+      setSyncStatus((current) => ({
+        ...current,
+        lastSyncedAt: cachedData.cachedAtLabel || "cached",
+      }));
+    }
+
     setSyncStatus((current) => ({ ...current, loading: true, error: "" }));
 
     getInitialData()
       .then((data) => {
-        const nextSellers = normalizeSellers(data.sellers);
-        const nextCustomers = normalizeCustomers(data.customers);
-        const nextProducts = normalizeProducts(data.products);
-        const nextOrders = normalizeOrders(data.orders);
-
-        if (nextSellers.length > 0) {
-          setSellers(nextSellers);
-          setSelectedSeller(nextSellers[0].id);
-        }
-
-        if (nextCustomers.length > 0) {
-          setCustomers(nextCustomers);
-          setSelectedCustomer(nextCustomers[0].id);
-        }
-
-        if (nextProducts.length > 0) {
-          setProducts(nextProducts);
-          setDraftPrices(buildDraftPrices(nextProducts));
-        }
-
-        if (nextOrders.length > 0) {
-          setOrders(nextOrders);
-        }
-
+        applyInitialData(data);
+        writeSheetsCache(data);
         markSynced();
       })
       .catch((error) => markSyncError(error))
@@ -419,6 +408,65 @@ export default function PorkPOSFrontend() {
         price: Number(item.price || 0),
       })),
     }));
+  }
+
+  function applyInitialData(data) {
+    const nextSellers = normalizeSellers(data.sellers);
+    const nextCustomers = normalizeCustomers(data.customers);
+    const nextProducts = normalizeProducts(data.products);
+    const nextOrders = normalizeOrders(data.orders);
+
+    if (nextSellers.length > 0) {
+      setSellers(nextSellers);
+      setSelectedSeller((current) =>
+        nextSellers.some((seller) => seller.id === current) ? current : nextSellers[0].id
+      );
+    }
+
+    if (nextCustomers.length > 0) {
+      setCustomers(nextCustomers);
+      setSelectedCustomer((current) =>
+        nextCustomers.some((customer) => customer.id === current) ? current : nextCustomers[0].id
+      );
+    }
+
+    if (nextProducts.length > 0) {
+      setProducts(nextProducts);
+      setDraftPrices(buildDraftPrices(nextProducts));
+    }
+
+    if (nextOrders.length > 0) {
+      setOrders(nextOrders);
+    }
+  }
+
+  function readSheetsCache() {
+    try {
+      const rawCache = window.localStorage.getItem(SHEETS_CACHE_KEY);
+      if (!rawCache) return null;
+      return JSON.parse(rawCache);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function writeSheetsCache(data) {
+    try {
+      const cachedAt = new Date();
+      window.localStorage.setItem(
+        SHEETS_CACHE_KEY,
+        JSON.stringify({
+          ...data,
+          cachedAt: cachedAt.toISOString(),
+          cachedAtLabel: cachedAt.toLocaleTimeString("th-TH", {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        })
+      );
+    } catch (error) {
+      // Cache failures should not block POS work.
+    }
   }
 
   function markSynced() {
