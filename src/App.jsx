@@ -48,7 +48,7 @@ import {
   upsertSeller as upsertSheetSeller,
 } from "@/services/googleSheetsApi";
 
-const SHEETS_CACHE_KEY = "pork-pos-google-sheets-cache-v2";
+const SHEETS_CACHE_KEY = "pork-pos-google-sheets-cache-v3";
 
 export default function PorkPOSFrontend() {
   const defaultSellers = [
@@ -161,6 +161,8 @@ export default function PorkPOSFrontend() {
   const [newCustomerName, setNewCustomerName] = useState("");
   const [newCustomerPhone, setNewCustomerPhone] = useState("");
   const [newCustomerPromotion, setNewCustomerPromotion] = useState("");
+  const [newCustomerAddress, setNewCustomerAddress] = useState("");
+  const [newCustomerNote, setNewCustomerNote] = useState("");
   const [customerType, setCustomerType] = useState("walk_in");
   const [selectedCustomer, setSelectedCustomer] = useState("C001");
   const [customerSearch, setCustomerSearch] = useState("");
@@ -172,27 +174,13 @@ export default function PorkPOSFrontend() {
     });
     return initial;
   });
-  const [orderItems, setOrderItems] = useState({
-    P001: "250",
-    P002: "",
-    P003: "120",
-    P004: "",
-    P005: "",
-    P006: "",
-  });
-  const [draftOrderItems, setDraftOrderItems] = useState({
-    P001: "250",
-    P002: "",
-    P003: "120",
-    P004: "",
-    P005: "",
-    P006: "",
-  });
+  const [orderItems, setOrderItems] = useState(() => buildEmptyProductAmounts(defaultProducts));
+  const [draftOrderItems, setDraftOrderItems] = useState(() => buildEmptyProductAmounts(defaultProducts));
   const [paymentStatus, setPaymentStatus] = useState("paid");
   const [deliveryStatus, setDeliveryStatus] = useState("pickup");
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [orderNote, setOrderNote] = useState("");
-  const [orders, setOrders] = useState(starterOrders);
+  const [orders, setOrders] = useState([]);
   const [selectedViewOrderId, setSelectedViewOrderId] = useState(null);
   const [orderFilter, setOrderFilter] = useState("all");
   const [orderSearch, setOrderSearch] = useState("");
@@ -301,7 +289,12 @@ export default function PorkPOSFrontend() {
 
   const filteredCustomers = customers.filter((customer) => {
     const query = customerSearch.toLowerCase();
-    return customer.name.toLowerCase().includes(query) || customer.phone.toLowerCase().includes(query) || customer.note.toLowerCase().includes(query);
+    return (
+      customer.name.toLowerCase().includes(query) ||
+      customer.phone.toLowerCase().includes(query) ||
+      String(customer.address || "").toLowerCase().includes(query) ||
+      String(customer.note || "").toLowerCase().includes(query)
+    );
   });
 
   const filteredOrders = orders.filter((order) => {
@@ -372,6 +365,13 @@ export default function PorkPOSFrontend() {
     return productRows.reduce((draft, product) => {
       draft[product.id] = String(product.price || 0);
       return draft;
+    }, {});
+  }
+
+  function buildEmptyProductAmounts(productRows) {
+    return productRows.reduce((items, product) => {
+      items[product.id] = "";
+      return items;
     }, {});
   }
 
@@ -748,10 +748,14 @@ export default function PorkPOSFrontend() {
     const nameInput = document.getElementById("new-customer-name");
     const phoneInput = document.getElementById("new-customer-phone");
     const promotionInput = document.getElementById("new-customer-promotion");
+    const addressInput = document.getElementById("new-customer-address");
+    const noteInput = document.getElementById("new-customer-note");
 
     const customerNameValue = nameInput ? nameInput.value.trim() : newCustomerName.trim();
     const customerPhoneValue = phoneInput ? phoneInput.value.trim() : newCustomerPhone.trim();
     const customerPromotionValue = promotionInput ? promotionInput.value.trim() : newCustomerPromotion.trim();
+    const customerAddressValue = addressInput ? addressInput.value.trim() : newCustomerAddress.trim();
+    const customerNoteValue = noteInput ? noteInput.value.trim() : newCustomerNote.trim();
 
     if (!customerNameValue || !customerPhoneValue) {
       return;
@@ -763,11 +767,11 @@ export default function PorkPOSFrontend() {
       id: getNextEntityId(customers, "C"),
       name: customerNameValue,
       phone: customerPhoneValue,
-      address: "-",
+      address: customerAddressValue,
       promotion: promotionText,
       promotionType: promotionText.includes("%") ? "discount_percent" : promotionText.includes("บาท") ? "discount_amount" : "none",
       promotionValue: Number(matchedNumber ? matchedNumber[0] : 0),
-      note: "ลูกค้าใหม่",
+      note: customerNoteValue,
     };
 
     setCustomers((current) => [...current, newCustomer]);
@@ -776,6 +780,8 @@ export default function PorkPOSFrontend() {
     setNewCustomerName("");
     setNewCustomerPhone("");
     setNewCustomerPromotion("");
+    setNewCustomerAddress("");
+    setNewCustomerNote("");
     setShowAddCustomerModal(false);
     runSheetSync(() => upsertSheetCustomer({ ...newCustomer, active: true }));
   }
@@ -807,9 +813,13 @@ export default function PorkPOSFrontend() {
     const nameInput = document.getElementById("edit-customer-name");
     const phoneInput = document.getElementById("edit-customer-phone");
     const promotionInput = document.getElementById("edit-customer-promotion");
+    const addressInput = document.getElementById("edit-customer-address");
+    const noteInput = document.getElementById("edit-customer-note");
 
     const nextName = nameInput ? nameInput.value.trim() : "";
     const nextPhone = phoneInput ? phoneInput.value.trim() : "";
+    const nextAddress = addressInput ? addressInput.value.trim() : "";
+    const nextNote = noteInput ? noteInput.value.trim() : "";
     const nextPromotion = promotionInput ? promotionInput.value.trim() : "ไม่มีโปร";
 
     if (!nextName || !nextPhone || !editingCustomerId) {
@@ -824,6 +834,8 @@ export default function PorkPOSFrontend() {
           ...currentCustomer,
           name: nextName,
           phone: nextPhone,
+          address: nextAddress,
+          note: nextNote,
           promotion: nextPromotion || "ไม่มีโปร",
           promotionType: nextPromotion.includes("%") ? "discount_percent" : nextPromotion.includes("บาท") ? "discount_amount" : "none",
           promotionValue: Number(matchedNumber ? matchedNumber[0] : 0),
@@ -837,6 +849,8 @@ export default function PorkPOSFrontend() {
               ...customer,
               name: nextName,
               phone: nextPhone,
+              address: nextAddress,
+              note: nextNote,
               promotion: nextPromotion || "ไม่มีโปร",
               promotionType: nextPromotion.includes("%") ? "discount_percent" : nextPromotion.includes("บาท") ? "discount_amount" : "none",
               promotionValue: Number(matchedNumber ? matchedNumber[0] : 0),
@@ -1250,7 +1264,7 @@ export default function PorkPOSFrontend() {
 
         {showAddSellerModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
-            <Card className="w-full max-w-md rounded-3xl border bg-white shadow-2xl">
+            <Card className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl border bg-white shadow-2xl">
               <CardContent className="p-6">
                 <div className="mb-5 flex items-start justify-between gap-3">
                   <div>
@@ -1318,7 +1332,7 @@ export default function PorkPOSFrontend() {
 
           return (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
-              <Card className="w-full max-w-md rounded-3xl border bg-white shadow-2xl">
+              <Card className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl border bg-white shadow-2xl">
                 <CardContent className="p-6">
                   <div className="mb-5 flex items-start justify-between gap-3">
                     <div>
@@ -1490,13 +1504,13 @@ export default function PorkPOSFrontend() {
                       <Plus size={19} />
                     </button>
                   </div>
-                  <div className="flex min-h-[172px] flex-1 flex-col justify-center rounded-2xl bg-[#F7F7F7] p-4">
+                  <div className="flex min-h-[172px] flex-1 flex-col justify-start rounded-2xl bg-[#F7F7F7] p-4">
                     <div className="relative mb-3">
                       <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-[#777]" size={18} />
                       <Input value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} placeholder="ค้นหาลูกค้าขาประจำ" className="h-12 rounded-2xl border-[#DDD] bg-white pl-11 focus-visible:ring-[#D71920]" />
                     </div>
-                    <div className="grid gap-2 md:grid-cols-3">
-                      {filteredCustomers.slice(0, 3).map((customer) => {
+                    <div className="grid max-h-[230px] gap-2 overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable] sm:grid-cols-2 xl:grid-cols-3">
+                      {filteredCustomers.map((customer) => {
                         const active = selectedCustomer === customer.id;
                         return (
                           <button key={customer.id} onClick={() => setSelectedCustomer(customer.id)} className={`rounded-2xl border p-3 text-left ${active ? "border-[#D71920] bg-white text-[#B9151B]" : "border-transparent bg-white text-[#555]"}`}>
@@ -1504,6 +1518,8 @@ export default function PorkPOSFrontend() {
                               <div>
                                 <p className="font-black">{customer.name}</p>
                                 <p className="text-xs text-[#777]">{customer.phone}</p>
+                                {customer.address && <p className="mt-1 line-clamp-2 text-xs text-[#777]">{customer.address}</p>}
+                                {customer.note && <p className="mt-1 line-clamp-2 text-xs text-[#999]">{customer.note}</p>}
                                 <p className="mt-1 text-xs font-bold text-[#D71920]">{customer.promotion}</p>
                               </div>
                               <div className="flex shrink-0 items-center gap-1">
@@ -1553,7 +1569,7 @@ export default function PorkPOSFrontend() {
 
         {showAddCustomerModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
-            <Card className="w-full max-w-md rounded-3xl border bg-white shadow-2xl">
+            <Card className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl border bg-white shadow-2xl">
               <CardContent className="p-6">
                 <div className="mb-5 flex items-start justify-between gap-3">
                   <div>
@@ -1566,6 +1582,8 @@ export default function PorkPOSFrontend() {
                       setNewCustomerName("");
                       setNewCustomerPhone("");
                       setNewCustomerPromotion("");
+                      setNewCustomerAddress("");
+                      setNewCustomerNote("");
                     }}
                     className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F7F7F7] text-[#777]"
                   >
@@ -1601,6 +1619,24 @@ export default function PorkPOSFrontend() {
                       className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
                     />
                   </div>
+                  <div>
+                    <label className="text-sm font-black uppercase">ที่อยู่</label>
+                    <textarea
+                      id="new-customer-address"
+                      defaultValue={newCustomerAddress}
+                      placeholder="เช่น บ้านเลขที่ / ตลาด / จุดส่งสินค้า"
+                      className="mt-2 min-h-[88px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-black uppercase">Note</label>
+                    <textarea
+                      id="new-customer-note"
+                      defaultValue={newCustomerNote}
+                      placeholder="เช่น ส่งช่วงเย็น / ชอบหมูบด / หมายเหตุพิเศษ"
+                      className="mt-2 min-h-[88px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]"
+                    />
+                  </div>
                 </div>
 
                 <div className="mt-6 grid grid-cols-2 gap-3">
@@ -1611,6 +1647,8 @@ export default function PorkPOSFrontend() {
                       setNewCustomerName("");
                       setNewCustomerPhone("");
                       setNewCustomerPromotion("");
+                      setNewCustomerAddress("");
+                      setNewCustomerNote("");
                     }}
                     className="h-12 rounded-2xl font-black"
                   >
@@ -1631,7 +1669,7 @@ export default function PorkPOSFrontend() {
 
           return (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
-              <Card className="w-full max-w-md rounded-3xl border bg-white shadow-2xl">
+              <Card className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl border bg-white shadow-2xl">
                 <CardContent className="p-6">
                   <div className="mb-5 flex items-start justify-between gap-3">
                     <div>
@@ -1670,14 +1708,32 @@ export default function PorkPOSFrontend() {
                     </div>
                     <div>
                       <label className="text-sm font-black uppercase">Promotion</label>
-                      <Input
-                        id="edit-customer-promotion"
-                        defaultValue={editingCustomer.promotion}
-                        placeholder="เช่น ลด 5% / ลด 20 บาท / ไม่มีโปร"
-                        className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
-                      />
-                    </div>
+                    <Input
+                      id="edit-customer-promotion"
+                      defaultValue={editingCustomer.promotion}
+                      placeholder="เช่น ลด 5% / ลด 20 บาท / ไม่มีโปร"
+                      className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
+                    />
                   </div>
+                  <div>
+                    <label className="text-sm font-black uppercase">ที่อยู่</label>
+                    <textarea
+                      id="edit-customer-address"
+                      defaultValue={editingCustomer.address || ""}
+                      placeholder="เช่น บ้านเลขที่ / ตลาด / จุดส่งสินค้า"
+                      className="mt-2 min-h-[88px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-black uppercase">Note</label>
+                    <textarea
+                      id="edit-customer-note"
+                      defaultValue={editingCustomer.note || ""}
+                      placeholder="เช่น ส่งช่วงเย็น / ชอบหมูบด / หมายเหตุพิเศษ"
+                      className="mt-2 min-h-[88px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]"
+                    />
+                  </div>
+                </div>
 
                   <div className="mt-6 grid grid-cols-2 gap-3">
                     <Button
