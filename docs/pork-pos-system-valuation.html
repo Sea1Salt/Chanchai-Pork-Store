@@ -1,0 +1,639 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ประเมินมูลค่าระบบ Pork POS</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1f2933;
+      --muted: #64748b;
+      --line: #e5e7eb;
+      --paper: #ffffff;
+      --soft: #f7f8fa;
+      --brand: #c5332d;
+      --brand-dark: #9f2823;
+      --blue: #24457c;
+      --green: #0f766e;
+      --gold: #a16207;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: #eef1f5;
+      color: var(--ink);
+      font-family: "Noto Sans Thai", "Segoe UI", Tahoma, sans-serif;
+      line-height: 1.65;
+    }
+
+    .page {
+      width: min(1120px, calc(100% - 32px));
+      margin: 32px auto;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      box-shadow: 0 24px 70px rgba(15, 23, 42, 0.12);
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 36px;
+      padding: 54px 56px 42px;
+      background:
+        linear-gradient(135deg, rgba(197, 51, 45, 0.08), rgba(36, 69, 124, 0.1)),
+        #ffffff;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .eyebrow {
+      margin: 0 0 10px;
+      color: var(--brand);
+      font-size: 14px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin-top: 0;
+    }
+
+    h1 {
+      margin-bottom: 16px;
+      color: #111827;
+      font-size: clamp(40px, 5vw, 66px);
+      font-weight: 950;
+      line-height: 1.05;
+    }
+
+    .lead {
+      max-width: 720px;
+      margin-bottom: 0;
+      color: #475569;
+      font-size: 22px;
+      font-weight: 700;
+    }
+
+    .price-card {
+      align-self: stretch;
+      display: grid;
+      align-content: center;
+      gap: 18px;
+      padding: 30px;
+      background: #111827;
+      color: #ffffff;
+      border-radius: 8px;
+    }
+
+    .price-card span {
+      color: #cbd5e1;
+      font-size: 15px;
+      font-weight: 800;
+    }
+
+    .price-card strong {
+      display: block;
+      color: #ffffff;
+      font-size: clamp(34px, 4vw, 52px);
+      font-weight: 950;
+      line-height: 1;
+    }
+
+    .price-card small {
+      color: #e2e8f0;
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    .section {
+      padding: 38px 56px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .section:last-child {
+      border-bottom: 0;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 20px;
+      margin-bottom: 22px;
+    }
+
+    h2 {
+      margin-bottom: 0;
+      color: #111827;
+      font-size: 32px;
+      font-weight: 950;
+      line-height: 1.2;
+    }
+
+    .section-header p {
+      max-width: 420px;
+      margin-bottom: 0;
+      color: var(--muted);
+      font-size: 15px;
+      font-weight: 700;
+      text-align: right;
+    }
+
+    .grid {
+      display: grid;
+      gap: 16px;
+    }
+
+    .grid.cols-3 {
+      grid-template-columns: repeat(3, 1fr);
+    }
+
+    .grid.cols-2 {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    .tile {
+      min-height: 154px;
+      padding: 22px;
+      background: var(--soft);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+
+    .tile h3 {
+      margin-bottom: 8px;
+      color: #111827;
+      font-size: 20px;
+      font-weight: 950;
+    }
+
+    .tile p,
+    .tile li {
+      color: #526173;
+      font-size: 15px;
+      font-weight: 650;
+    }
+
+    .tile ul {
+      display: grid;
+      gap: 7px;
+      margin: 0;
+      padding-left: 20px;
+    }
+
+    .highlight {
+      background: #fff7ed;
+      border-color: #fed7aa;
+    }
+
+    .pricing-table {
+      width: 100%;
+      border-collapse: collapse;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      font-size: 16px;
+    }
+
+    .pricing-table th,
+    .pricing-table td {
+      padding: 17px 18px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+    }
+
+    .pricing-table th {
+      background: #f1f5f9;
+      color: #111827;
+      font-size: 14px;
+      font-weight: 950;
+      text-transform: uppercase;
+    }
+
+    .pricing-table tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .pricing-table td:nth-child(2),
+    .pricing-table td:nth-child(3) {
+      width: 25%;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+
+    .recommended td {
+      background: #fff1f0;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 28px;
+      padding: 3px 10px;
+      color: #ffffff;
+      background: var(--brand);
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+
+    .number-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .number-item {
+      padding: 22px;
+      background: #ffffff;
+      border-right: 1px solid var(--line);
+    }
+
+    .number-item:last-child {
+      border-right: 0;
+    }
+
+    .number-item span {
+      display: block;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 850;
+    }
+
+    .number-item strong {
+      display: block;
+      margin-top: 6px;
+      color: #111827;
+      font-size: 27px;
+      font-weight: 950;
+      line-height: 1.15;
+    }
+
+    .note {
+      margin-top: 18px;
+      padding: 18px 20px;
+      background: #f8fafc;
+      border-left: 5px solid var(--blue);
+      color: #475569;
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .source-list {
+      display: grid;
+      gap: 8px;
+      margin: 0;
+      padding-left: 20px;
+      color: #475569;
+      font-size: 14px;
+      font-weight: 650;
+    }
+
+    a {
+      color: var(--blue);
+      font-weight: 850;
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    .footer {
+      padding: 24px 56px 34px;
+      color: #64748b;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    @media (max-width: 860px) {
+      .page {
+        width: 100%;
+        margin: 0;
+        border: 0;
+      }
+
+      .hero,
+      .section {
+        grid-template-columns: 1fr;
+        padding-left: 24px;
+        padding-right: 24px;
+      }
+
+      .section-header {
+        display: grid;
+      }
+
+      .section-header p {
+        text-align: left;
+      }
+
+      .grid.cols-3,
+      .grid.cols-2,
+      .number-strip {
+        grid-template-columns: 1fr;
+      }
+
+      .number-item {
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .number-item:last-child {
+        border-bottom: 0;
+      }
+
+      .pricing-table {
+        font-size: 14px;
+      }
+
+      .pricing-table th,
+      .pricing-table td {
+        padding: 13px 10px;
+      }
+    }
+
+    @media print {
+      @page {
+        margin: 12mm;
+        size: A4 portrait;
+      }
+
+      body {
+        background: #ffffff;
+      }
+
+      .page {
+        width: 100%;
+        margin: 0;
+        border: 0;
+        box-shadow: none;
+      }
+
+      .hero,
+      .section,
+      .footer {
+        padding-left: 0;
+        padding-right: 0;
+      }
+
+      .price-card,
+      .tile,
+      .number-strip,
+      .pricing-table {
+        break-inside: avoid;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <section class="hero">
+      <div>
+        <p class="eyebrow">System Valuation Proposal</p>
+        <h1>ประเมินมูลค่าระบบ Pork POS</h1>
+        <p class="lead">
+          เว็บแอประบบขายหน้าร้านสำหรับธุรกิจหมูสด ครอบคลุมงานขาย ลูกค้า รายการบิล
+          ใบเสร็จ PDF และการบันทึกข้อมูลผ่าน Google Sheets
+        </p>
+      </div>
+
+      <aside class="price-card" aria-label="มูลค่าที่แนะนำ">
+        <div>
+          <span>มูลค่าพัฒนาที่แนะนำ</span>
+          <strong>180,000 บาท</strong>
+        </div>
+        <small>
+          ช่วงราคาที่เหมาะสมสำหรับระบบปัจจุบันอยู่ที่ 150,000 - 220,000 บาท
+          และสามารถเสนอเป็นแพ็กเกจรวม MA ปีแรกได้ที่ 290,000 - 320,000 บาท
+        </small>
+      </aside>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <h2>ภาพรวมระบบ</h2>
+        <p>ระบบนี้เป็น Web POS ใช้งานได้บนคอมพิวเตอร์ แท็บเล็ต และมือถือ เหมาะกับร้านที่ต้องการเริ่มใช้ระบบอย่างรวดเร็วโดยยังไม่ลงทุน backend ขนาดใหญ่</p>
+      </div>
+
+      <div class="grid cols-3">
+        <article class="tile">
+          <h3>งานขายหน้าร้าน</h3>
+          <ul>
+            <li>เลือกผู้ขายก่อนเริ่มขาย</li>
+            <li>เลือกสินค้าและคำนวณน้ำหนัก</li>
+            <li>สรุปยอดบิลแบบเห็นง่าย</li>
+            <li>รองรับ mobile และ tablet</li>
+          </ul>
+        </article>
+
+        <article class="tile">
+          <h3>ข้อมูลลูกค้าและสินค้า</h3>
+          <ul>
+            <li>จัดการลูกค้าประจำ</li>
+            <li>บันทึกเบอร์ ที่อยู่ note และโปรโมชัน</li>
+            <li>จัดการ seller</li>
+            <li>ตั้งราคาสินค้าและเก็บประวัติราคา</li>
+          </ul>
+        </article>
+
+        <article class="tile">
+          <h3>บิลและเอกสาร</h3>
+          <ul>
+            <li>Checkout และติดตามรายการ</li>
+            <li>บันทึกรายการขายลง Google Sheets</li>
+            <li>ออกใบเสร็จ PDF ขนาด A4</li>
+            <li>พิมพ์ใบเสร็จจากหน้าเว็บ</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <h2>มูลค่าพัฒนา</h2>
+        <p>ตัวเลขนี้ประเมินจากความซับซ้อนของ flow งานจริง จำนวนหน้าจอ การเชื่อมข้อมูล และงานจูน UX ให้เหมาะกับการใช้งานหน้าร้าน</p>
+      </div>
+
+      <table class="pricing-table">
+        <thead>
+          <tr>
+            <th>รายการ</th>
+            <th>ช่วงราคา</th>
+            <th>คำแนะนำ</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>ราคาต่ำสุดที่ยังสมเหตุสมผล</td>
+            <td>120,000 บาท</td>
+            <td>เหมาะกับงานที่จำกัดรอบแก้และไม่รวมดูแลหลังส่งมอบ</td>
+          </tr>
+          <tr class="recommended">
+            <td>ราคากลางสำหรับระบบปัจจุบัน <span class="badge">แนะนำ</span></td>
+            <td>170,000 - 190,000 บาท</td>
+            <td>สะท้อน scope จริงของระบบ POS + Google Sheets + PDF</td>
+          </tr>
+          <tr>
+            <td>ราคาขายแบบรวมจูนงาน เทรน และส่งมอบพร้อมใช้</td>
+            <td>220,000 - 280,000 บาท</td>
+            <td>เหมาะกับลูกค้าที่ต้องการเริ่มใช้งานจริงและมีรอบปรับตามหน้างาน</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="note">
+        สรุปข้อเสนอหลัก: เสนอค่าพัฒนาระบบที่ 180,000 บาท เป็นราคากลางที่ไม่ต่ำเกินไป และยังสมเหตุสมผลเมื่อเทียบกับความสามารถของระบบปัจจุบัน
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <h2>ค่า MA และการดูแลต่อ</h2>
+        <p>MA ควรคิดแยกจากค่าพัฒนา เพราะระบบมีการใช้งานจริง ข้อมูลจริง และมีโอกาสเกิดการปรับตาม workflow ร้าน</p>
+      </div>
+
+      <div class="number-strip">
+        <div class="number-item">
+          <span>MA ขั้นต่ำ</span>
+          <strong>3,000 บาท/เดือน</strong>
+        </div>
+        <div class="number-item">
+          <span>MA ที่เหมาะจริง</span>
+          <strong>8,000 - 15,000 บาท/เดือน</strong>
+        </div>
+        <div class="number-item">
+          <span>MA ดูแลจริงจัง</span>
+          <strong>18,000 - 25,000 บาท/เดือน</strong>
+        </div>
+        <div class="number-item">
+          <span>มาตรฐานรายปี</span>
+          <strong>15% - 25% ของค่าพัฒนา</strong>
+        </div>
+      </div>
+
+      <div class="grid cols-2" style="margin-top: 18px;">
+        <article class="tile">
+          <h3>MA Standard</h3>
+          <p>12,000 บาท/เดือน เหมาะกับการดูแล bug, ปรับข้อความ/หน้าจอเล็กน้อย, ตรวจการเชื่อม Google Sheets และช่วยเหลือการใช้งานทั่วไป</p>
+        </article>
+
+        <article class="tile highlight">
+          <h3>แพ็กเกจปีแรก</h3>
+          <p>ค่าพัฒนา 180,000 บาท + MA 12 เดือน รวมมูลค่า 324,000 บาท สามารถเสนอแบบเหมาปีแรกที่ 290,000 - 320,000 บาท</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <h2>เหตุผลด้านมูลค่า</h2>
+        <p>ระบบมีความซับซ้อนระดับกลาง เพราะไม่ได้เป็นเพียงหน้าเว็บแสดงผล แต่มี flow ขายจริงและเชื่อมต่อข้อมูลหลังบ้าน</p>
+      </div>
+
+      <div class="grid cols-2">
+        <article class="tile">
+          <h3>สิ่งที่ทำให้ระบบมีมูลค่า</h3>
+          <ul>
+            <li>มี flow การขายตั้งแต่เลือกผู้ขายจนถึงออกใบเสร็จ</li>
+            <li>มีข้อมูลลูกค้า สินค้า seller order และ order items</li>
+            <li>รองรับการใช้งานหลายขนาดหน้าจอ</li>
+            <li>เชื่อม Google Sheets ผ่าน Apps Script</li>
+            <li>มี PDF และ print สำหรับเอกสารหน้าร้าน</li>
+          </ul>
+        </article>
+
+        <article class="tile">
+          <h3>สิ่งที่ยังไม่รวมในเวอร์ชันนี้</h3>
+          <ul>
+            <li>ระบบ login และ permission หลายระดับแบบเต็ม</li>
+            <li>ฐานข้อมูล production เช่น PostgreSQL หรือ Supabase</li>
+            <li>ระบบ stock inventory แบบละเอียด</li>
+            <li>รายงานยอดขายและ dashboard เชิงลึก</li>
+            <li>multi-branch, backup, audit log และระบบแจ้งเตือน</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <h2>ข้อเสนอสำหรับลูกค้า</h2>
+        <p>หากต้องการใช้งานกับร้านเดียว แนะนำเริ่มจากแพ็กเกจนี้ก่อน แล้วค่อยขยาย backend เมื่อต้องการรองรับหลายสาขา</p>
+      </div>
+
+      <table class="pricing-table">
+        <thead>
+          <tr>
+            <th>แพ็กเกจ</th>
+            <th>ราคา</th>
+            <th>เหมาะกับ</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="recommended">
+            <td>Build + Setup + Training</td>
+            <td>180,000 บาท</td>
+            <td>ร้านที่ต้องการระบบ POS ใช้งานจริง เชื่อม Google Sheets และออกใบเสร็จได้</td>
+          </tr>
+          <tr>
+            <td>MA Standard</td>
+            <td>12,000 บาท/เดือน</td>
+            <td>ดูแลระบบ แก้ปัญหา ปรับเล็กน้อย และตรวจความพร้อมของระบบ</td>
+          </tr>
+          <tr>
+            <td>Year 1 Bundle</td>
+            <td>290,000 - 320,000 บาท</td>
+            <td>รวมค่าพัฒนาและดูแลต่อเนื่องปีแรก เหมาะกับลูกค้าที่ต้องการความสบายใจหลังเปิดใช้</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <h2>โอกาสขยายระบบ</h2>
+        <p>หากต้องการทำเป็น product ที่ขายต่อได้หลายร้าน ควรย้ายจาก Google Sheets ไป backend จริง</p>
+      </div>
+
+      <div class="tile highlight">
+        <h3>มูลค่าหลังอัปเกรดเป็นระบบหลายร้าน</h3>
+        <p>
+          หากเพิ่ม backend production, login, permission, inventory, report, multi-branch และ dashboard
+          มูลค่าระบบสามารถขยับไปที่ประมาณ 350,000 - 700,000+ บาท ขึ้นกับรายละเอียด requirement และ SLA
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <h2>แหล่งอ้างอิง</h2>
+        <p>ใช้ประกอบกรอบคิดเรื่องค่า maintenance และช่วงราคางาน custom web application</p>
+      </div>
+
+      <ul class="source-list">
+        <li>Software maintenance โดยทั่วไปนิยมประเมินที่ 15% - 25% ของค่าพัฒนาต่อปี: <a href="https://www.dfieldsolutions.com/blog/software-maintenance-cost-2026">DField Solutions</a>, <a href="https://adevs.com/blog/software-maintenance-costs/">Adevs</a></li>
+        <li>งาน custom web application มีช่วงราคากว้างตาม logic, integration และความซับซ้อนของระบบ: <a href="https://webcostestimator.com/costs/web-development-cost/">Web Cost Estimator</a></li>
+        <li>ตัวเลขสุดท้ายควรปรับตาม SLA, จำนวนผู้ใช้, ปริมาณข้อมูล, รอบแก้ และความเสี่ยงของงานหน้าร้านจริง</li>
+      </ul>
+    </section>
+
+    <footer class="footer">
+      เอกสารนี้จัดทำเพื่อใช้ประกอบการนำเสนอราคาและมูลค่าระบบ Pork POS เวอร์ชันปัจจุบัน
+    </footer>
+  </main>
+</body>
+</html>

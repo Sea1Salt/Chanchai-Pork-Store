@@ -3,7 +3,7 @@ const APP_TOKEN_PROPERTY = "PORK_POS_APP_TOKEN";
 
 const SHEETS = {
   Sellers: ["id", "name", "role", "todayOrders", "pin", "active"],
-  Customers: ["id", "name", "phone", "address", "promotion", "promotionType", "promotionValue", "note", "active"],
+  Customers: ["id", "name", "phone", "address", "promotion", "promotionType", "promotionValue", "note", "active", "customPrices"],
   Products: ["id", "name", "price", "imageKey", "active"],
   Orders: [
     "orderId",
@@ -59,7 +59,14 @@ function setupDatabase() {
     sheet.autoResizeColumns(1, headers.length);
 
     if (STARTER_ROWS[sheetName]) {
-      sheet.getRange(2, 1, STARTER_ROWS[sheetName].length, headers.length).setValues(STARTER_ROWS[sheetName]);
+      const starterRows = STARTER_ROWS[sheetName].map((row) =>
+        headers.map((header, index) => {
+          if (row[index] !== undefined) return row[index];
+          if (header === "customPrices") return "{}";
+          return "";
+        })
+      );
+      sheet.getRange(2, 1, starterRows.length, headers.length).setValues(starterRows);
     }
   });
 
@@ -196,6 +203,7 @@ function upsertRow_(sheetName, keyName, data) {
   if (!data || !data[keyName]) throw new Error(`Missing ${sheetName}.${keyName}`);
 
   const sheet = getSheet_(sheetName);
+  ensureSheetHeaders_(sheetName, sheet);
   const headers = SHEETS[sheetName];
   const rows = sheet.getDataRange().getValues();
   const keyIndex = headers.indexOf(keyName);
@@ -237,6 +245,7 @@ function appendObject_(sheet, headers, data) {
 
 function readObjects_(sheetName) {
   const sheet = getSheet_(sheetName);
+  ensureSheetHeaders_(sheetName, sheet);
   const values = sheet.getDataRange().getValues();
   if (values.length < 2) return [];
 
@@ -288,6 +297,19 @@ function getSheet_(sheetName) {
   const sheet = getSpreadsheet_().getSheetByName(sheetName);
   if (!sheet) throw new Error(`Missing sheet: ${sheetName}. Run setupDatabase first.`);
   return sheet;
+}
+
+function ensureSheetHeaders_(sheetName, sheet) {
+  const expectedHeaders = SHEETS[sheetName];
+  if (!expectedHeaders || sheet.getLastRow() === 0) return;
+
+  const columnCount = Math.max(sheet.getLastColumn(), expectedHeaders.length);
+  const currentHeaders = sheet.getRange(1, 1, 1, columnCount).getValues()[0].map((header) => String(header || ""));
+
+  expectedHeaders.forEach((header, index) => {
+    if (currentHeaders.includes(header)) return;
+    sheet.getRange(1, index + 1).setValue(header);
+  });
 }
 
 function json_(data) {
