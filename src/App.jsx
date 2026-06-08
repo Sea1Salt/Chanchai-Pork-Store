@@ -45,7 +45,7 @@ import {
   upsertSeller as upsertSheetSeller,
 } from "@/services/googleSheetsApi";
 
-const SHEETS_CACHE_KEY = "pork-pos-google-sheets-cache-v4";
+const SHEETS_CACHE_KEY = "pork-pos-google-sheets-cache-v5";
 
 export default function PorkPOSFrontend() {
   const defaultSellers = [
@@ -56,33 +56,21 @@ export default function PorkPOSFrontend() {
     {
       id: "C001",
       name: "คุณแดง",
-      phone: "081-234-5678",
       address: "ตลาดเช้า ซอย 4",
-      promotion: "ไม่มีโปร",
-      promotionType: "none",
-      promotionValue: 0,
       customPrices: {},
       note: "ส่งช่วงเย็น",
     },
     {
       id: "C002",
       name: "ร้านป้าอร",
-      phone: "089-888-2222",
       address: "ร้านอาหารปากซอย",
-      promotion: "ไม่มีโปร",
-      promotionType: "none",
-      promotionValue: 0,
       customPrices: {},
       note: "รับทุกวันจันทร์",
     },
     {
       id: "C003",
       name: "คุณบอย",
-      phone: "086-111-4455",
       address: "หมู่บ้านสวนดี",
-      promotion: "ไม่มีโปร",
-      promotionType: "none",
-      promotionValue: 0,
       customPrices: {},
       note: "ชอบหมูบด",
     },
@@ -103,7 +91,6 @@ export default function PorkPOSFrontend() {
       time: "09:30",
       seller: "พี่ A",
       customerName: "คุณแดง",
-      phone: "081-234-5678",
       total: 475,
       paymentStatus: "unpaid",
       deliveryStatus: "delivered",
@@ -118,7 +105,6 @@ export default function PorkPOSFrontend() {
       time: "10:10",
       seller: "พี่ B",
       customerName: "คุณบอย",
-      phone: "086-111-4455",
       total: 350,
       paymentStatus: "paid",
       deliveryStatus: "pending",
@@ -132,7 +118,6 @@ export default function PorkPOSFrontend() {
       time: "10:35",
       seller: "พี่ A",
       customerName: "ร้านป้าอร",
-      phone: "089-888-2222",
       total: 220,
       paymentStatus: "paid",
       deliveryStatus: "pickup",
@@ -247,8 +232,7 @@ export default function PorkPOSFrontend() {
     .filter((product) => product.amount > 0);
 
   const subtotal = selectedProducts.reduce((sum, product) => sum + product.amount, 0);
-  const discount = 0;
-  const netTotal = Math.max(subtotal - discount, 0);
+  const netTotal = subtotal;
 
   const statusStyle = {
     paid: "bg-[#ECFDF5] text-[#16A34A]",
@@ -292,7 +276,6 @@ export default function PorkPOSFrontend() {
     const query = customerSearch.toLowerCase();
     return (
       customer.name.toLowerCase().includes(query) ||
-      customer.phone.toLowerCase().includes(query) ||
       String(customer.address || "").toLowerCase().includes(query) ||
       String(customer.note || "").toLowerCase().includes(query)
     );
@@ -333,7 +316,6 @@ export default function PorkPOSFrontend() {
     const matchesSearch =
       order.orderId.toLowerCase().includes(query) ||
       order.customerName.toLowerCase().includes(query) ||
-      order.phone.toLowerCase().includes(query) ||
       order.seller.toLowerCase().includes(query);
 
     if (!matchesSearch) return false;
@@ -508,10 +490,6 @@ export default function PorkPOSFrontend() {
     return uniqueById(rows).map((customer) => ({
       ...customer,
       id: String(customer.id || ""),
-      phone: String(customer.phone || "-"),
-      promotion: customer.promotion || "ไม่มีโปร",
-      promotionType: customer.promotionType || "none",
-      promotionValue: Number(customer.promotionValue || 0),
       customPrices: parseCustomPrices(customer.customPrices),
     }));
   }
@@ -1020,11 +998,7 @@ export default function PorkPOSFrontend() {
     const newCustomer = {
       id: getNextEntityId(customers, "C"),
       name: customerNameValue,
-      phone: "-",
       address: customerAddressValue,
-      promotion: "ไม่มีโปร",
-      promotionType: "none",
-      promotionValue: 0,
       note: customerNoteValue,
       customPrices,
     };
@@ -1080,12 +1054,8 @@ export default function PorkPOSFrontend() {
       ? {
           ...currentCustomer,
           name: nextName,
-          phone: currentCustomer.phone || "-",
           address: nextAddress,
           note: nextNote,
-          promotion: "ไม่มีโปร",
-          promotionType: "none",
-          promotionValue: 0,
           customPrices: nextCustomPrices,
         }
       : null;
@@ -1096,12 +1066,8 @@ export default function PorkPOSFrontend() {
           ? {
               ...customer,
               name: nextName,
-              phone: customer.phone || "-",
               address: nextAddress,
               note: nextNote,
-              promotion: "ไม่มีโปร",
-              promotionType: "none",
-              promotionValue: 0,
               customPrices: nextCustomPrices,
             }
           : customer
@@ -1125,7 +1091,7 @@ export default function PorkPOSFrontend() {
       time: "ตอนนี้",
       seller: activeSeller.name,
       customerName: activeCustomer.name,
-      phone: activeCustomer.phone,
+      phone: "",
       total: netTotal,
       paymentStatus,
       deliveryStatus,
@@ -1288,7 +1254,6 @@ export default function PorkPOSFrontend() {
 
   function PrintableReceipt({ orderId }) {
     const receiptCustomerName = activeCustomer.name;
-    const receiptCustomerPhone = activeCustomer.phone;
     const receiptAddress = activeCustomer.address || deliveryAddress || "-";
     const receiptDate = new Date().toLocaleDateString("th-TH", {
       day: "numeric",
@@ -1306,8 +1271,6 @@ export default function PorkPOSFrontend() {
             <div className="receipt-field-grid">
               <span>ชื่อลูกค้า</span>
               <b>{receiptCustomerName}</b>
-              <span>เบอร์โทรศัพท์</span>
-              <b>{receiptCustomerPhone}</b>
               <span>ที่อยู่</span>
               <b>{receiptAddress}</b>
             </div>
@@ -1360,10 +1323,6 @@ export default function PorkPOSFrontend() {
           <div className="receipt-summary-row">
             <span>รวมเป็นเงิน</span>
             <b>{subtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
-          </div>
-          <div className="receipt-summary-row">
-            <span>ส่วนลด</span>
-            <b>{discount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
           </div>
         </div>
 
@@ -2122,7 +2081,7 @@ export default function PorkPOSFrontend() {
             })}
           </section>
 
-          <aside className="hidden lg:sticky lg:top-24 lg:block lg:self-start"><Card className="rounded-3xl border bg-white shadow-lg"><CardContent className="p-5"><div className="mb-5 flex items-center justify-between"><div><h3 className="text-2xl font-black uppercase">Order Summary</h3><p className="text-sm text-[#777]">{activeCustomer.name}</p></div><ReceiptText style={{ color: appTheme.primary }} size={30} /></div><div className="space-y-3">{selectedProducts.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-[#777]">ยังไม่มีรายการสินค้า</div> : selectedProducts.map((product) => <div key={product.id} className="rounded-2xl border border-[#ECECEC] p-4"><div className="flex justify-between gap-3"><div><p className="font-black">{product.name}</p><p className="text-sm text-[#777]">{product.weight.toFixed(3)} กก. x {product.price}</p></div><div className="text-right"><p className="font-black">฿{product.amount.toLocaleString()}</p><button onClick={() => setOrderItems((current) => ({ ...current, [product.id]: "" }))} className="mt-2 text-xs font-bold text-[#EF4444]"><Trash2 size={13} className="mr-1 inline" />ลบ</button></div></div></div>)}</div><div className="mt-5 rounded-2xl bg-[#F7F7F7] p-4"><div className="flex justify-between text-sm"><span className="text-[#777]">รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div><div className="mt-2 flex justify-between text-sm"><span className="text-[#777]">ส่วนลด</span><b className="text-[#D71920]">- ฿{discount.toLocaleString()}</b></div><div className="mt-3 border-t pt-3"><div className="flex items-end justify-between"><b>รวมสุทธิ</b><b className="text-3xl" style={{ color: appTheme.primary }}>฿{netTotal.toLocaleString()}</b></div></div></div><Button onClick={() => setPage("checkout")} disabled={selectedProducts.length === 0} className="mt-5 h-12 w-full rounded-2xl text-base font-black uppercase text-white disabled:opacity-50" style={{ backgroundColor: appTheme.primary }}>ไปหน้าสรุปบิล</Button><p className="mt-4 text-center text-xs text-[#777]"><Calculator size={14} className="mr-1 inline" />น้ำหนักแสดง 3 ตำแหน่ง ยอดเงินเป็นตัวตั้ง</p></CardContent></Card></aside>
+          <aside className="hidden lg:sticky lg:top-24 lg:block lg:self-start"><Card className="rounded-3xl border bg-white shadow-lg"><CardContent className="p-5"><div className="mb-5 flex items-center justify-between"><div><h3 className="text-2xl font-black uppercase">Order Summary</h3><p className="text-sm text-[#777]">{activeCustomer.name}</p></div><ReceiptText style={{ color: appTheme.primary }} size={30} /></div><div className="space-y-3">{selectedProducts.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-[#777]">ยังไม่มีรายการสินค้า</div> : selectedProducts.map((product) => <div key={product.id} className="rounded-2xl border border-[#ECECEC] p-4"><div className="flex justify-between gap-3"><div><p className="font-black">{product.name}</p><p className="text-sm text-[#777]">{product.weight.toFixed(3)} กก. x {product.price}</p></div><div className="text-right"><p className="font-black">฿{product.amount.toLocaleString()}</p><button onClick={() => setOrderItems((current) => ({ ...current, [product.id]: "" }))} className="mt-2 text-xs font-bold text-[#EF4444]"><Trash2 size={13} className="mr-1 inline" />ลบ</button></div></div></div>)}</div><div className="mt-5 rounded-2xl bg-[#F7F7F7] p-4"><div className="flex justify-between text-sm"><span className="text-[#777]">รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div><div className="mt-3 border-t pt-3"><div className="flex items-end justify-between"><b>รวมสุทธิ</b><b className="text-3xl" style={{ color: appTheme.primary }}>฿{netTotal.toLocaleString()}</b></div></div></div><Button onClick={() => setPage("checkout")} disabled={selectedProducts.length === 0} className="mt-5 h-12 w-full rounded-2xl text-base font-black uppercase text-white disabled:opacity-50" style={{ backgroundColor: appTheme.primary }}>ไปหน้าสรุปบิล</Button><p className="mt-4 text-center text-xs text-[#777]"><Calculator size={14} className="mr-1 inline" />น้ำหนักแสดง 3 ตำแหน่ง ยอดเงินเป็นตัวตั้ง</p></CardContent></Card></aside>
         </div>
 
         <div className="fixed inset-x-0 bottom-0 z-50 border-t border-[#ECECEC] bg-white/95 px-3 py-3 shadow-[0_-12px_30px_rgba(0,0,0,0.12)] backdrop-blur lg:hidden">
@@ -2163,7 +2122,7 @@ export default function PorkPOSFrontend() {
               <div className="grid gap-4 md:grid-cols-3">
                 <InfoBox label="ผู้ขาย" value={activeSeller.name} />
                 <InfoBox label="ลูกค้า" value={activeCustomer.name} />
-                <InfoBox label="เบอร์" value={activeCustomer.phone} />
+                <InfoBox label="ที่อยู่" value={activeCustomer.address || "-"} />
               </div>
             </CardBlock>
             <CardBlock title="รายการสินค้า">
@@ -2222,7 +2181,7 @@ export default function PorkPOSFrontend() {
           <div ref={receiptRef} className="receipt-print-surface" aria-hidden="true">
             <PrintableReceipt orderId={orderId} />
           </div>
-          <aside className="lg:sticky lg:top-24 lg:self-start"><Card className="overflow-hidden rounded-3xl border bg-white shadow-lg"><div className="bg-[#D71920] p-6 text-white"><p className="text-sm text-white/75">ยอดรวมสุทธิ</p><p className="mt-2 text-5xl font-black">฿{netTotal.toLocaleString()}</p><p className="mt-3 text-sm text-white/80">{orderId}</p></div><CardContent className="p-6"><div className="rounded-2xl bg-[#F7F7F7] p-4"><div className="flex justify-between text-sm"><span className="text-[#777]">รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div><div className="mt-2 flex justify-between text-sm"><span className="text-[#777]">ส่วนลด</span><b className="text-[#D71920]">- ฿{discount.toLocaleString()}</b></div><div className="mt-3 flex justify-between border-t pt-3"><b>รวมสุทธิ</b><b className="text-[#D71920]">฿{netTotal.toLocaleString()}</b></div></div><div className="mt-5 grid gap-3"><div className="rounded-2xl border p-4"><p className="text-sm text-[#777]">สถานะชำระเงิน</p><div className="mt-2"><StatusBadge value={paymentStatus} /></div></div><div className="rounded-2xl border p-4"><p className="text-sm text-[#777]">สถานะจัดส่ง</p><div className="mt-2"><StatusBadge value={deliveryStatus} /></div></div></div><Button onClick={saveMockOrder} className="mt-5 h-12 w-full rounded-2xl bg-[#D71920] text-base font-black uppercase hover:bg-[#B9151B]">บันทึกบิล Mock</Button><div className="mt-3 grid grid-cols-2 gap-3"><Button onClick={() => exportReceiptPdf(orderId)} disabled={receiptBusy || selectedProducts.length === 0} variant="outline" className="h-12 rounded-2xl font-bold disabled:opacity-50"><FileText size={17} className="mr-2" />{receiptBusy ? "กำลังทำ PDF" : "ออก PDF"}</Button><Button onClick={printReceipt} disabled={selectedProducts.length === 0} variant="outline" className="h-12 rounded-2xl font-bold disabled:opacity-50"><Printer size={17} className="mr-2" />พิมพ์</Button></div><p className="mt-4 rounded-2xl bg-[#F7F7F7] p-4 text-xs leading-6 text-[#777]">PDF/Print ใช้ข้อมูลบิลปัจจุบัน ส่วนปุ่มบันทึกบิลจะส่งข้อมูลไป Google Sheets เมื่อเชื่อมต่ออยู่</p></CardContent></Card></aside>
+          <aside className="lg:sticky lg:top-24 lg:self-start"><Card className="overflow-hidden rounded-3xl border bg-white shadow-lg"><div className="bg-[#D71920] p-6 text-white"><p className="text-sm text-white/75">ยอดรวมสุทธิ</p><p className="mt-2 text-5xl font-black">฿{netTotal.toLocaleString()}</p><p className="mt-3 text-sm text-white/80">{orderId}</p></div><CardContent className="p-6"><div className="rounded-2xl bg-[#F7F7F7] p-4"><div className="flex justify-between text-sm"><span className="text-[#777]">รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div><div className="mt-3 flex justify-between border-t pt-3"><b>รวมสุทธิ</b><b className="text-[#D71920]">฿{netTotal.toLocaleString()}</b></div></div><div className="mt-5 grid gap-3"><div className="rounded-2xl border p-4"><p className="text-sm text-[#777]">สถานะชำระเงิน</p><div className="mt-2"><StatusBadge value={paymentStatus} /></div></div><div className="rounded-2xl border p-4"><p className="text-sm text-[#777]">สถานะจัดส่ง</p><div className="mt-2"><StatusBadge value={deliveryStatus} /></div></div></div><Button onClick={saveMockOrder} className="mt-5 h-12 w-full rounded-2xl bg-[#D71920] text-base font-black uppercase hover:bg-[#B9151B]">บันทึกบิล Mock</Button><div className="mt-3 grid grid-cols-2 gap-3"><Button onClick={() => exportReceiptPdf(orderId)} disabled={receiptBusy || selectedProducts.length === 0} variant="outline" className="h-12 rounded-2xl font-bold disabled:opacity-50"><FileText size={17} className="mr-2" />{receiptBusy ? "กำลังทำ PDF" : "ออก PDF"}</Button><Button onClick={printReceipt} disabled={selectedProducts.length === 0} variant="outline" className="h-12 rounded-2xl font-bold disabled:opacity-50"><Printer size={17} className="mr-2" />พิมพ์</Button></div><p className="mt-4 rounded-2xl bg-[#F7F7F7] p-4 text-xs leading-6 text-[#777]">PDF/Print ใช้ข้อมูลบิลปัจจุบัน ส่วนปุ่มบันทึกบิลจะส่งข้อมูลไป Google Sheets เมื่อเชื่อมต่ออยู่</p></CardContent></Card></aside>
         </div>
       </AppShell>
     );
@@ -2322,7 +2281,7 @@ export default function PorkPOSFrontend() {
               <CardContent className="space-y-4 p-5">
                 <div className="relative">
                   <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-[#777]" size={19} />
-                  <Input value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} placeholder="ค้นหาเลขบิล ลูกค้า เบอร์ หรือผู้ขาย" className="h-12 rounded-2xl border-[#DDD] pl-12 focus-visible:ring-[#D71920]" />
+                  <Input value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} placeholder="ค้นหาเลขบิล ลูกค้า หรือผู้ขาย" className="h-12 rounded-2xl border-[#DDD] pl-12 focus-visible:ring-[#D71920]" />
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {filters.map(([id, label]) => (
@@ -2472,7 +2431,7 @@ export default function PorkPOSFrontend() {
                       <h4 className="text-xl font-black">สรุปบิลเดิม</h4>
                       <div className="mt-4 space-y-3">
                         <InfoBox label="ลูกค้า" value={viewingOrder.customerName} />
-                        <InfoBox label="เบอร์" value={viewingOrder.phone || "-"} />
+                        <InfoBox label="ที่อยู่จัดส่ง" value={viewingOrder.deliveryAddress || "-"} />
                         <div className="rounded-2xl bg-white p-4">
                           <p className="text-sm text-[#777]">ยอดรวมเดิม</p>
                           <p className="mt-1 text-3xl font-black text-[#D71920]">฿{viewingOrder.total.toLocaleString()}</p>

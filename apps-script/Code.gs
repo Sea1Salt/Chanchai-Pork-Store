@@ -3,7 +3,7 @@ const APP_TOKEN_PROPERTY = "PORK_POS_APP_TOKEN";
 
 const SHEETS = {
   Sellers: ["id", "name", "role", "todayOrders", "pin", "active"],
-  Customers: ["id", "name", "phone", "address", "promotion", "promotionType", "promotionValue", "note", "active", "customPrices"],
+  Customers: ["id", "name", "address", "note", "active", "customPrices"],
   Products: ["id", "name", "price", "imageKey", "active"],
   Orders: [
     "orderId",
@@ -31,9 +31,9 @@ const STARTER_ROWS = {
     ["S003", "Admin", "Admin", 31, "0000", true],
   ],
   Customers: [
-    ["C001", "คุณแดง", "081-234-5678", "ตลาดเช้า ซอย 4", "ลด 5%", "discount_percent", 5, "ส่งช่วงเย็น", true],
-    ["C002", "ร้านป้าอร", "089-888-2222", "ร้านอาหารปากซอย", "ลด 20 บาท", "discount_amount", 20, "รับทุกวันจันทร์", true],
-    ["C003", "คุณบอย", "086-111-4455", "หมู่บ้านสวนดี", "ไม่มีโปร", "none", 0, "ชอบหมูบด", true],
+    ["C001", "คุณแดง", "ตลาดเช้า ซอย 4", "ส่งช่วงเย็น", true, "{}"],
+    ["C002", "ร้านป้าอร", "ร้านอาหารปากซอย", "รับทุกวันจันทร์", true, "{}"],
+    ["C003", "คุณบอย", "หมู่บ้านสวนดี", "ชอบหมูบด", true, "{}"],
   ],
   Products: [
     ["P001", "หมูสามชั้น", 180, "belly", true],
@@ -73,6 +73,18 @@ function setupDatabase() {
   return { ok: true, message: "Pork POS database sheets are ready." };
 }
 
+function migrateDatabase() {
+  const spreadsheet = getSpreadsheet_();
+  const result = {};
+
+  Object.keys(SHEETS).forEach((sheetName) => {
+    const sheet = spreadsheet.getSheetByName(sheetName) || spreadsheet.insertSheet(sheetName);
+    result[sheetName] = alignSheetSchema_(sheetName, sheet);
+  });
+
+  return { ok: true, message: "Pork POS database schema is aligned.", sheets: result };
+}
+
 function setAppToken() {
   const token = Utilities.getUuid().replace(/-/g, "");
   PropertiesService.getScriptProperties().setProperty(APP_TOKEN_PROPERTY, token);
@@ -103,6 +115,7 @@ function handleRequest_(event) {
     if (action === "deleteCustomer") return json_(deleteRow_("Customers", "id", payload.id));
     if (action === "deleteSeller") return json_(deleteRow_("Sellers", "id", payload.id));
     if (action === "updateProductPrice") return json_(updateProductPrice_(payload));
+    if (action === "migrateDatabase") return json_(migrateDatabase());
     if (action === "setupDatabase") return json_(setupDatabase());
 
     return json_({ ok: false, error: `Unknown action: ${action || "-"}` }, 400);
@@ -112,6 +125,8 @@ function handleRequest_(event) {
 }
 
 function getInitialData_() {
+  migrateDatabase();
+
   const sellers = readObjects_("Sellers").filter((row) => isActive_(row));
   const customers = readObjects_("Customers").filter((row) => isActive_(row));
   const products = readObjects_("Products").filter((row) => isActive_(row));
@@ -226,6 +241,7 @@ function deleteRow_(sheetName, keyName, keyValue) {
   if (!keyValue) throw new Error(`Missing ${sheetName}.${keyName}`);
 
   const sheet = getSheet_(sheetName);
+  ensureSheetHeaders_(sheetName, sheet);
   const headers = SHEETS[sheetName];
   const rows = sheet.getDataRange().getValues();
   const keyIndex = headers.indexOf(keyName);
@@ -300,16 +316,76 @@ function getSheet_(sheetName) {
 }
 
 function ensureSheetHeaders_(sheetName, sheet) {
+  alignSheetSchema_(sheetName, sheet);
+}
+
+function alignSheetSchema_(sheetName, sheet) {
   const expectedHeaders = SHEETS[sheetName];
-  if (!expectedHeaders || sheet.getLastRow() === 0) return;
+  if (!expectedHeaders) return { ok: false, reason: "Unknown sheet" };
 
-  const columnCount = Math.max(sheet.getLastColumn(), expectedHeaders.length);
-  const currentHeaders = sheet.getRange(1, 1, 1, columnCount).getValues()[0].map((header) => String(header || ""));
+  const lastRow = sheet.getLastRow();
+  const lastColumn = Math.max(sheet.getLastColumn(), expectedHeaders.length);
 
-  expectedHeaders.forEach((header, index) => {
-    if (currentHeaders.includes(header)) return;
-    sheet.getRange(1, index + 1).setValue(header);
+  if (lastRow === 0) {
+    writeSheetData_(sheet, expectedHeaders, []);
+    return { ok: true, rows: 0, changed: true };
+  }
+
+  const values = sheet.getRange(1, 1, lastRow, lastColumn).getValues();
+  const currentHeaders = values[0].map((header) => String(header || "").trim());
+  const hasAnyHeader = currentHeaders.some((header) => header);
+
+  if (!hasAnyHeader) {
+    writeSheetData_(sheet, expectedHeaders, []);
+    return { ok: true, rows: 0, changed: true };
+  }
+
+  const alreadyAligned =
+    currentHeaders.length >= expectedHeaders.length &&
+    expectedHeaders.every((header, index) => currentHeaders[index] === header);
+
+  if (alreadyAligned) {
+    return { ok: true, rows: Math.max(lastRow - 1, 0), changed: false };
+  }
+
+  const rows = values.slice(1).filter((row) => row.some((cell) => cell !== "")).map((row) => {
+    const record = {};
+    currentHeaders.forEach((header, index) => {
+      if (!header) return;
+      record[header] = row[index];
+    });
+
+    return expectedHeaders.map((header) =>
+      Object.prototype.hasOwnProperty.call(record, header)
+        ? record[header]
+        : getDefaultCellValue_(sheetName, header)
+    );
   });
+
+  writeSheetData_(sheet, expectedHeaders, rows);
+  return { ok: true, rows: rows.length, changed: true };
+}
+
+function writeSheetData_(sheet, headers, rows) {
+  sheet.clear();
+  sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  sheet.setFrozenRows(1);
+  sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold").setBackground("#FEE2E2");
+
+  if (rows.length > 0) {
+    sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
+  }
+
+  sheet.autoResizeColumns(1, headers.length);
+}
+
+function getDefaultCellValue_(sheetName, header) {
+  if (header === "active") return true;
+  if (header === "customPrices") return "{}";
+  if (header === "createdAt" || header === "updatedAt") return "";
+  if (header === "todayOrders") return 0;
+  if (header === "phone") return "-";
+  return "";
 }
 
 function json_(data) {
