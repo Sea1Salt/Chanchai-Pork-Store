@@ -5,7 +5,7 @@ function cn(...classes) {
 }
 
 const variants = {
-  default: "bg-[#D71920] text-white hover:bg-[#B9151B]",
+  default: "bg-[#96342F] text-white hover:bg-[#742622]",
   outline: "border border-[#DDD] bg-white text-[#222] hover:bg-[#F7F7F7]",
   ghost: "bg-transparent text-[#222] hover:bg-[#F7F7F7]",
 };

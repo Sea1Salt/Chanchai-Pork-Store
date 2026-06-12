@@ -9,7 +9,7 @@ export function Input({ className = "", type = "text", ...props }) {
     <input
       type={type}
       className={cn(
-        "flex w-full rounded-md border border-[#DDD] bg-white px-3 py-2 text-sm outline-none transition placeholder:text-[#999] focus-visible:ring-2 focus-visible:ring-[#D71920]",
+        "flex w-full rounded-md border border-[#DDD] bg-white px-3 py-2 text-sm outline-none transition placeholder:text-[#999] focus-visible:ring-2 focus-visible:ring-[#96342F]",
         className
       )}
       {...props}

@@ -2658,7 +2658,7 @@ export default function PorkPOSFrontend() {
                   <Button
                     onClick={copyLastWeekPrices}
                     variant="outline"
-                    className="h-12 rounded-2xl border-[#DDD] font-black uppercase"
+                    className="h-12 rounded-2xl border-[#96342F] font-black uppercase text-[#96342F] hover:bg-[#F8ECEB]"
                   >
                     <Copy size={18} className="mr-2" />
                     คัดลอกราคาจากสัปดาห์ที่แล้ว
@@ -2677,7 +2677,7 @@ export default function PorkPOSFrontend() {
                   {activePriceProducts.map((product) => (
                     <Card
                       key={product.id}
-                      className="overflow-hidden rounded-3xl border border-[#ECECEC] bg-white shadow-md transition hover:-translate-y-1 hover:shadow-xl"
+                      className="overflow-hidden rounded-3xl border border-[#ECECEC] bg-white shadow-md transition hover:-translate-y-1 hover:border-[#96342F] hover:shadow-xl"
                     >
                       <div className="relative h-40 overflow-hidden">
                         <MeatImage type={product.imageKey} label={product.name} />
@@ -2708,11 +2708,11 @@ export default function PorkPOSFrontend() {
                             }}
                             placeholder="0"
                             inputMode="decimal"
-                            className="h-12 rounded-2xl border-[#DDD] bg-white text-lg font-black focus-visible:ring-[#96342F]"
+                            className="h-12 rounded-2xl border-[#96342F] bg-white text-lg font-black focus-visible:ring-[#96342F]"
                           />
                         </div>
 
-                        <div className="rounded-2xl bg-[#F7F7F7] p-4">
+                        <div className="rounded-2xl bg-[#F8ECEB] p-4">
                           <div className="flex items-center justify-between text-sm">
                             <span className="text-[#777]">ราคาที่ใช้ตอนนี้</span>
                             <b className="text-[#96342F]">{product.price} บาท/กก.</b>
