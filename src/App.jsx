@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Store,
   UserRound,
@@ -28,7 +28,6 @@ import {
   Menu,
   X,
   ShoppingBasket,
-  Beef,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -76,14 +75,61 @@ export default function PorkPOSFrontend() {
     },
   ];
 
-  const defaultProducts = [
-    { id: "P001", name: "หมูสามชั้น", price: 180, imageKey: "belly" },
-    { id: "P002", name: "สันคอ", price: 165, imageKey: "neck" },
-    { id: "P003", name: "หมูบด", price: 150, imageKey: "minced" },
-    { id: "P004", name: "ซี่โครง", price: 140, imageKey: "ribs" },
-    { id: "P005", name: "สันนอก", price: 155, imageKey: "loin" },
-    { id: "P006", name: "สะโพก", price: 145, imageKey: "leg" },
+  const priceCategories = [
+    { id: "primary", label: "ชิ้นส่วนหลัก", imageKey: "loin", description: "เนื้อหลัก ยอดขายประจำ", items: ["อะไหล่", "เล้ง", "ซี่โครง", "ซี่โครงอ่อน", "สันนอก", "สันใน", "สันคอ", "สามชั้น", "สะโพกชายสัน", "คอหมู"] },
+    { id: "bone-skin", label: "ขา/กระดูก/หนัง", imageKey: "leg", description: "ขา หนัง มัน กระดูก", items: ["กระดูกอ่อน/แก้ว", "มัน", "ขาเลาะ", "ขาหน้า", "ขาหลัง", "คากิ", "คาจัก", "หนังสด", "หนังเผา", "น้ำมันแห"] },
+    { id: "cut-minced", label: "บด/หั่น", imageKey: "minced", description: "บด หั่น และแต่งชิ้น", items: ["บดหยาบ", "บดละเอียด", "หั่นหน้า", "หั่นสะโพก", "บะแซะ"] },
+    { id: "trim", label: "ลูก/เศษแต่ง", imageKey: "belly", description: "ลูกสินค้าและเศษแต่ง", items: ["ลูกๆสามชั้น", "ลูกๆเนื้อขา", "ลูกสันใน"] },
+    { id: "offal", label: "เครื่องใน", imageKey: "ribs", description: "เครื่องในสดและลวก", items: ["ไส้อ่อน", "ตับ", "แก้ม", "ลิ้น", "หัวใจ", "กะเพาะสด", "กะเพาะลวก", "เซี่ยงจี๊", "หัวไส้"] },
+    { id: "processed", label: "แปรรูป", imageKey: "minced", description: "พร้อมปรุงและแปรรูป", items: ["หมูหมัก", "หมูเด้ง", "ลูกชิ้น", "กุนเชียง"] },
+    { id: "shabu-grill", label: "ชาบู/ปิ้งย่าง", imageKey: "neck", description: "ถาด ชาบู ปิ้งย่าง", items: ["สันคอชาบูถาดใหญ่", "สามชั้นชาบูถาดใหญ่", "สันนอกชาบูถาดใหญ่", "สามชั้นปิ้งย่าง", "สันคอปิ้งย่าง", "สันคอชาบูถาดเล็ก", "สามชั้นชาบูถาดเล็ก"] },
+    { id: "addon", label: "ของเสริม", imageKey: "belly", description: "สินค้าเสริมในออเดอร์", items: ["นารูโตะ", "เบค่อน", "เต้าหู้ชีส"] },
   ];
+
+  const legacyProductIds = {
+    "สามชั้น": "P001",
+    "สันคอ": "P002",
+    "บดหยาบ": "P003",
+    "ซี่โครง": "P004",
+    "สันนอก": "P005",
+    "สะโพกชายสัน": "P006",
+  };
+  const legacyProductPrices = {
+    "สามชั้น": 180,
+    "สันคอ": 165,
+    "บดหยาบ": 150,
+    "ซี่โครง": 140,
+    "สันนอก": 155,
+    "สะโพกชายสัน": 145,
+  };
+
+  const defaultProducts = (() => {
+    const usedIds = new Set(Object.values(legacyProductIds));
+    let nextNumber = 1;
+    const nextId = () => {
+      while (usedIds.has(`P${String(nextNumber).padStart(3, "0")}`)) nextNumber += 1;
+      const id = `P${String(nextNumber).padStart(3, "0")}`;
+      usedIds.add(id);
+      nextNumber += 1;
+      return id;
+    };
+
+    return priceCategories.flatMap((category) =>
+      category.items.map((name) => ({
+        id: legacyProductIds[name] || nextId(),
+        name,
+        price: legacyProductPrices[name] || 0,
+        imageKey: category.imageKey,
+        category: category.id,
+      }))
+    );
+  })();
+
+  const productCatalogById = new Map(defaultProducts.map((product) => [product.id, product]));
+  const productCategoryByName = defaultProducts.reduce((record, product) => {
+    record[product.name] = product.category;
+    return record;
+  }, {});
 
   const starterOrders = [
     {
@@ -149,6 +195,8 @@ export default function PorkPOSFrontend() {
   const [selectedCustomer, setSelectedCustomer] = useState("C001");
   const [customerSearch, setCustomerSearch] = useState("");
   const [products, setProducts] = useState(defaultProducts);
+  const [selectedSellCategory, setSelectedSellCategory] = useState("primary");
+  const [selectedPriceCategory, setSelectedPriceCategory] = useState(null);
   const [draftPrices, setDraftPrices] = useState(() => {
     const initial = {};
     defaultProducts.forEach((product) => {
@@ -230,13 +278,14 @@ export default function PorkPOSFrontend() {
       return { ...product, amount, weight };
     })
     .filter((product) => product.amount > 0);
+  const visibleSellProducts = effectiveProducts.filter((product) => product.category === selectedSellCategory);
 
   const subtotal = selectedProducts.reduce((sum, product) => sum + product.amount, 0);
   const netTotal = subtotal;
 
   const statusStyle = {
     paid: "bg-[#ECFDF5] text-[#16A34A]",
-    unpaid: "bg-[#FEF2F2] text-[#EF4444]",
+    unpaid: "bg-[#F8ECEB] text-[#B94A43]",
     pickup: "bg-[#EFF6FF] text-[#3B82F6]",
     pending: "bg-[#FFFBEB] text-[#F59E0B]",
     delivered: "bg-[#ECFDF5] text-[#16A34A]",
@@ -257,11 +306,11 @@ export default function PorkPOSFrontend() {
   };
 
   const appTheme = {
-    primary: "#D71920",
-    primaryDark: "#B9151B",
-    soft: "#FFF3F3",
-    softer: "#FFE4E6",
-    text: "#B9151B",
+    primary: "#96342F",
+    primaryDark: "#742622",
+    soft: "#F8ECEB",
+    softer: "#EFD4D1",
+    text: "#742622",
     label: "ขาประจำ / Regular",
   };
 
@@ -349,7 +398,7 @@ export default function PorkPOSFrontend() {
 
   const paymentChartData = [
     { label: "จ่ายแล้ว", value: dashboard.paidTotal, color: "#16A34A" },
-    { label: "ยังไม่จ่าย", value: dashboard.unpaidTotal, color: "#EF4444" },
+    { label: "ยังไม่จ่าย", value: dashboard.unpaidTotal, color: "#B94A43" },
   ];
 
   const deliveryChartData = [
@@ -495,11 +544,29 @@ export default function PorkPOSFrontend() {
   }
 
   function normalizeProducts(rows = []) {
-    return uniqueById(rows).map((product) => ({
-      ...product,
-      id: String(product.id || ""),
-      price: Number(product.price || 0),
-    }));
+    const sheetProducts = uniqueById(rows).map((product) => {
+      const id = String(product.id || "");
+      const catalogProduct = productCatalogById.get(id);
+      const price = Number(product.price || catalogProduct?.price || 0);
+
+      return catalogProduct
+        ? {
+            ...product,
+            ...catalogProduct,
+            price,
+          }
+        : {
+            ...product,
+            id,
+            price,
+            imageKey: product.imageKey || "belly",
+            category: product.category || productCategoryByName[product.name] || "primary",
+          };
+    });
+
+    const sheetProductIds = new Set(sheetProducts.map((product) => product.id));
+    const missingProducts = defaultProducts.filter((product) => !sheetProductIds.has(product.id));
+    return [...sheetProducts, ...missingProducts];
   }
 
   function uniqueById(rows = []) {
@@ -1082,7 +1149,7 @@ export default function PorkPOSFrontend() {
     }
   }
 
-  function saveMockOrder() {
+  function saveOrder() {
     const { deliveryAddress: finalDeliveryAddress, note: finalOrderNote } = syncCheckoutMemoFromInputs();
     const now = new Date().toISOString();
 
@@ -1184,6 +1251,7 @@ export default function PorkPOSFrontend() {
   }
 
   function updateProductPrice(productId) {
+    const currentProduct = products.find((product) => product.id === productId);
     const rawValue = readDraftPrice(productId);
     const nextPrice = Number(rawValue || 0);
     setDraftPrices((current) => ({
@@ -1194,6 +1262,8 @@ export default function PorkPOSFrontend() {
     runSheetSync(() =>
       updateSheetProductPrice({
         productId,
+        name: currentProduct?.name || "",
+        imageKey: currentProduct?.imageKey || "belly",
         newPrice: nextPrice,
         changedBy: activeSeller.name,
       })
@@ -1224,6 +1294,8 @@ export default function PorkPOSFrontend() {
         nextProducts.map((product) =>
           updateSheetProductPrice({
             productId: product.id,
+            name: product.name,
+            imageKey: product.imageKey,
             newPrice: product.price,
             changedBy: activeSeller.name,
           })
@@ -1347,12 +1419,12 @@ export default function PorkPOSFrontend() {
 
   function MeatImage({ type = "belly", label = "PORK", className = "" }) {
     const themeMap = {
-      belly: { text: "PORK BELLY", bg1: "#fff6ef", bg2: "#ffe1d6", main: "#d71920", light: "#fff1e8" },
-      neck: { text: "PORK NECK", bg1: "#f7f7f7", bg2: "#ffe8e1", main: "#b9151b", light: "#ffe9df" },
-      minced: { text: "MINCED PORK", bg1: "#fff8f0", bg2: "#ffd8d0", main: "#d71920", light: "#ffb0a8" },
-      ribs: { text: "PORK RIBS", bg1: "#fafafa", bg2: "#ffe5dd", main: "#c9161d", light: "#fff0e8" },
-      loin: { text: "PORK LOIN", bg1: "#ffffff", bg2: "#ffe5df", main: "#d71920", light: "#ffcabf" },
-      leg: { text: "PORK LEG", bg1: "#f9f9f9", bg2: "#ffded8", main: "#c9161d", light: "#fff1e8" },
+      belly: { text: "PORK BELLY", bg1: "#fff6ef", bg2: "#ffe1d6", main: "#96342F", light: "#fff1e8" },
+      neck: { text: "PORK NECK", bg1: "#f7f7f7", bg2: "#ffe8e1", main: "#742622", light: "#ffe9df" },
+      minced: { text: "MINCED PORK", bg1: "#fff8f0", bg2: "#ffd8d0", main: "#96342F", light: "#ffb0a8" },
+      ribs: { text: "PORK RIBS", bg1: "#fafafa", bg2: "#ffe5dd", main: "#96342F", light: "#fff0e8" },
+      loin: { text: "PORK LOIN", bg1: "#ffffff", bg2: "#ffe5df", main: "#96342F", light: "#ffcabf" },
+      leg: { text: "PORK LEG", bg1: "#f9f9f9", bg2: "#ffded8", main: "#96342F", light: "#fff1e8" },
     };
     const t = themeMap[type] || themeMap.belly;
 
@@ -1412,7 +1484,7 @@ export default function PorkPOSFrontend() {
             <path d="M62 288 C164 225 260 315 365 250 C470 185 535 245 592 286" fill="none" stroke={t.light} strokeWidth="26" strokeLinecap="round" opacity="0.85" />
           </g>
         )}
-        <text x="64" y="86" fontFamily="Arial, sans-serif" fontSize="34" fontWeight="800" fill="#d71920">
+        <text x="64" y="86" fontFamily="Arial, sans-serif" fontSize="34" fontWeight="800" fill="#96342F">
           {t.text}
         </text>
       </svg>
@@ -1427,12 +1499,14 @@ export default function PorkPOSFrontend() {
         <header className="sticky top-0 z-40 border-b border-[#ECECEC] bg-white/95 shadow-sm backdrop-blur">
           <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 md:px-8">
             <button onClick={() => setPage(showAuthenticatedNav ? "sell" : "login")} className="flex items-center gap-3 text-left">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#D71920] text-white shadow-sm">
-                <Beef size={22} />
-              </div>
+              <img
+                src="/chanchai-pork-logo.png"
+                alt="โลโก้ร้านหมูชาญชัย"
+                className="h-12 w-12 rounded-full border-2 border-black object-cover shadow-sm"
+              />
               <div>
-                <h1 className="text-lg font-black leading-tight text-[#D71920]">Sample Logo</h1>
-                <p className="text-[11px] font-bold uppercase tracking-wide text-[#999]">Fresh Meat POS</p>
+                <h1 className="text-lg font-black leading-tight text-[#96342F]">ร้านหมูชาญชัย</h1>
+                <p className="text-[11px] font-bold uppercase tracking-wide text-[#777]">Porkky Store POS</p>
               </div>
             </button>
 
@@ -1442,7 +1516,7 @@ export default function PorkPOSFrontend() {
                   {navItems.map((item) => {
                     const active = page === item.id || (item.id === "sell" && ["sell", "checkout"].includes(page));
                     return (
-                      <button key={item.id} onClick={() => setPage(item.id)} className={active ? "text-[#D71920]" : "text-[#555] hover:text-[#D71920]"}>
+                      <button key={item.id} onClick={() => setPage(item.id)} className={active ? "text-[#96342F]" : "text-[#555] hover:text-[#96342F]"}>
                         {item.label}
                       </button>
                     );
@@ -1457,7 +1531,7 @@ export default function PorkPOSFrontend() {
                     <div
                       className={`max-w-[240px] truncate rounded-full px-4 py-2 text-xs font-bold ${
                         syncStatus.error
-                          ? "bg-[#FEF2F2] text-[#EF4444]"
+                          ? "bg-[#F8ECEB] text-[#B94A43]"
                           : "bg-[#ECFDF5] text-[#16A34A]"
                       }`}
                       title={syncStatus.error || (syncStatus.lastSyncedAt ? `Synced ${syncStatus.lastSyncedAt}` : "Google Sheets connected")}
@@ -1471,7 +1545,7 @@ export default function PorkPOSFrontend() {
                             : "Sheets: ready"}
                     </div>
                   )}
-                  <button onClick={() => setPage("login")} className="rounded-full border border-[#E5E5E5] px-4 py-2 text-xs font-black uppercase text-[#555] hover:border-[#D71920] hover:text-[#D71920]">
+                  <button onClick={() => setPage("login")} className="rounded-full border border-[#E5E5E5] px-4 py-2 text-xs font-black uppercase text-[#555] hover:border-[#96342F] hover:text-[#96342F]">
                     Switch
                   </button>
                 </div>
@@ -1513,7 +1587,7 @@ export default function PorkPOSFrontend() {
                     </button>
                   );
                 })}
-                <button onClick={() => { setPage("login"); setMobileNavOpen(false); }} className="flex items-center gap-3 rounded-2xl bg-[#FEF2F2] p-4 text-left font-bold text-[#D71920]">
+                <button onClick={() => { setPage("login"); setMobileNavOpen(false); }} className="flex items-center gap-3 rounded-2xl bg-[#F8ECEB] p-4 text-left font-bold text-[#96342F]">
                   <UserRound size={20} />
                   เปลี่ยนผู้ขาย
                 </button>
@@ -1536,8 +1610,13 @@ export default function PorkPOSFrontend() {
           <div className="absolute inset-0 bg-black/50" />
           <div className="absolute inset-0 mx-auto flex max-w-7xl items-center px-4 md:px-8">
             <div className="max-w-2xl text-white">
-              <p className="mb-3 text-sm font-black uppercase tracking-[0.25em] text-[#FFB4B4]">Products & Services</p>
-              <h2 className="text-5xl font-black uppercase leading-tight md:text-7xl">Fresh Pork POS</h2>
+              <img
+                src="/chanchai-pork-logo.png"
+                alt="โลโก้ร้านหมูชาญชัย"
+                className="mb-5 h-28 w-28 rounded-full border-4 border-white object-cover shadow-2xl md:h-32 md:w-32"
+              />
+              <p className="mb-3 text-sm font-black uppercase tracking-[0.25em] text-[#DCA8A4]">Porkky Store</p>
+              <h2 className="text-5xl font-black leading-tight md:text-7xl">ร้านหมูชาญชัย</h2>
               <p className="mt-5 max-w-xl text-lg leading-8 text-white/85">ระบบขายหมูหน้าร้าน กรอกจำนวนเงินแล้วคำนวณกิโลอัตโนมัติ พร้อมติดตามบิล จ่ายเงิน และจัดส่ง</p>
             </div>
           </div>
@@ -1545,13 +1624,13 @@ export default function PorkPOSFrontend() {
 
         <section className="mx-auto grid max-w-7xl gap-8 px-4 py-10 md:px-8 lg:grid-cols-[1fr_420px]">
           <div>
-            <p className="text-sm font-black uppercase tracking-[0.25em] text-[#D71920]">Classic butcher style</p>
-            <h1 className="mt-3 text-4xl font-black uppercase leading-tight md:text-5xl">Clean shop system for daily pork sales</h1>
-            <p className="mt-4 max-w-2xl leading-7 text-[#666]">หน้าตาแนวเว็บร้านเนื้อแบบ reference: ขาว เทา แดง ภาพใหญ่ ปุ่มชัด ใช้งานเร็ว และยังคงเป็น POS สำหรับหน้าร้าน</p>
+            <p className="text-sm font-black uppercase tracking-[0.25em] text-[#96342F]">ระบบหน้าร้านหมูชาญชัย</p>
+            <h1 className="mt-3 text-4xl font-black leading-tight md:text-5xl">ขายง่าย คิดน้ำหนักไว ติดตามทุกบิล</h1>
+            <p className="mt-4 max-w-2xl leading-7 text-[#666]">ระบบ POS สำหรับงานขายประจำวัน ตั้งราคาสินค้าเฉพาะลูกค้า ออกใบเสร็จ และติดตามสถานะจัดส่งได้ในที่เดียว</p>
             <div className="mt-8 grid gap-4 md:grid-cols-3">
-              <div className="rounded-2xl border bg-white p-5"><Scale className="mb-3 text-[#D71920]" /><b>Auto Kg</b><p className="mt-2 text-sm text-[#666]">กรอกเงินแล้วคำนวณกิโล</p></div>
-              <div className="rounded-2xl border bg-white p-5"><Printer className="mb-3 text-[#D71920]" /><b>Print Bill</b><p className="mt-2 text-sm text-[#666]">ออก PDF และพิมพ์บิล</p></div>
-              <div className="rounded-2xl border bg-white p-5"><Truck className="mb-3 text-[#D71920]" /><b>Delivery</b><p className="mt-2 text-sm text-[#666]">ติดตาม pickup/pending/delivered</p></div>
+              <div className="rounded-2xl border bg-white p-5"><Scale className="mb-3 text-[#96342F]" /><b>Auto Kg</b><p className="mt-2 text-sm text-[#666]">กรอกเงินแล้วคำนวณกิโล</p></div>
+              <div className="rounded-2xl border bg-white p-5"><Printer className="mb-3 text-[#96342F]" /><b>Print Bill</b><p className="mt-2 text-sm text-[#666]">ออก PDF และพิมพ์บิล</p></div>
+              <div className="rounded-2xl border bg-white p-5"><Truck className="mb-3 text-[#96342F]" /><b>Delivery</b><p className="mt-2 text-sm text-[#666]">ติดตาม pickup/pending/delivered</p></div>
             </div>
           </div>
 
@@ -1567,7 +1646,7 @@ export default function PorkPOSFrontend() {
                     setShowAddSellerModal(true);
                     setLoginError("");
                   }}
-                  className="flex h-11 w-11 items-center justify-center rounded-full border border-[#ECECEC] bg-white text-[#D71920] shadow-sm transition hover:border-[#D71920] hover:bg-[#FFF3F3]"
+                  className="flex h-11 w-11 items-center justify-center rounded-full border border-[#ECECEC] bg-white text-[#96342F] shadow-sm transition hover:border-[#96342F] hover:bg-[#F8ECEB]"
                   aria-label="Add seller"
                 >
                   <Plus size={22} />
@@ -1583,10 +1662,10 @@ export default function PorkPOSFrontend() {
                         setSelectedSeller(seller.id);
                         setLoginError("");
                       }}
-                      className={`flex w-full items-center justify-between rounded-2xl border p-4 text-left ${active ? "border-[#D71920] bg-[#FFF3F3]" : "border-[#ECECEC] bg-white"}`}
+                      className={`flex w-full items-center justify-between rounded-2xl border p-4 text-left ${active ? "border-[#96342F] bg-[#F8ECEB]" : "border-[#ECECEC] bg-white"}`}
                     >
                       <div className="flex items-center gap-3">
-                        <div className={`flex h-11 w-11 items-center justify-center rounded-full ${active ? "bg-[#D71920] text-white" : "bg-[#F3F3F3] text-[#777]"}`}>
+                        <div className={`flex h-11 w-11 items-center justify-center rounded-full ${active ? "bg-[#96342F] text-white" : "bg-[#F3F3F3] text-[#777]"}`}>
                           <UserRound size={21} />
                         </div>
                         <div>
@@ -1612,12 +1691,12 @@ export default function PorkPOSFrontend() {
                             event.stopPropagation();
                             deleteSeller(seller.id);
                           }}
-                          className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FEF2F2] text-[#EF4444] transition hover:bg-[#FEE2E2]"
+                          className="flex h-7 w-7 items-center justify-center rounded-full bg-[#F8ECEB] text-[#B94A43] transition hover:bg-[#EFD4D1]"
                           aria-label={`Delete ${seller.name}`}
                         >
                           <Trash2 size={14} />
                         </button>
-                        <div className={`h-4 w-4 rounded-full border-2 ${active ? "border-[#D71920] bg-[#D71920]" : "border-gray-300"}`} />
+                        <div className={`h-4 w-4 rounded-full border-2 ${active ? "border-[#96342F] bg-[#96342F]" : "border-gray-300"}`} />
                       </div>
                     </button>
                   );
@@ -1639,18 +1718,18 @@ export default function PorkPOSFrontend() {
                     }}
                     type="password"
                     placeholder="ใส่รหัสผู้ขาย"
-                    className="h-12 rounded-2xl border-[#DDD] pl-11 focus-visible:ring-[#D71920]"
+                    className="h-12 rounded-2xl border-[#DDD] pl-11 focus-visible:ring-[#96342F]"
                   />
                 </div>
               </div>
 
               {loginError && (
-                <div className="mt-4 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm font-bold text-[#EF4444]">
+                <div className="mt-4 rounded-2xl border border-[#D9AAA6] bg-[#F8ECEB] px-4 py-3 text-sm font-bold text-[#B94A43]">
                   {loginError}
                 </div>
               )}
 
-              <Button onClick={handleSellerLogin} className="mt-6 h-12 w-full rounded-2xl bg-[#D71920] font-black uppercase hover:bg-[#B9151B]">
+              <Button onClick={handleSellerLogin} className="mt-6 h-12 w-full rounded-2xl bg-[#96342F] font-black uppercase hover:bg-[#742622]">
                 Enter as {activeSeller.name} <ArrowRight className="ml-2" size={18} />
               </Button>
             </CardContent>
@@ -1685,7 +1764,7 @@ export default function PorkPOSFrontend() {
                       value={newSellerName}
                       onChange={(event) => setNewSellerName(event.target.value)}
                       placeholder="เช่น พี่ C"
-                      className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
+                      className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#96342F]"
                     />
                   </div>
                   <div>
@@ -1695,7 +1774,7 @@ export default function PorkPOSFrontend() {
                       onChange={(event) => setNewSellerPin(event.target.value.replace(/[^0-9]/g, ""))}
                       placeholder="เช่น 2468"
                       type="password"
-                      className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
+                      className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#96342F]"
                     />
                   </div>
                 </div>
@@ -1712,7 +1791,7 @@ export default function PorkPOSFrontend() {
                   >
                     ยกเลิก
                   </Button>
-                  <Button onClick={addSeller} className="h-12 rounded-2xl bg-[#D71920] font-black hover:bg-[#B9151B]">
+                  <Button onClick={addSeller} className="h-12 rounded-2xl bg-[#96342F] font-black hover:bg-[#742622]">
                     เพิ่มผู้ขาย
                   </Button>
                 </div>
@@ -1752,7 +1831,7 @@ export default function PorkPOSFrontend() {
                         id="edit-seller-name"
                         defaultValue={editingSeller.name}
                         placeholder="เช่น พี่ A"
-                        className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
+                        className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#96342F]"
                       />
                     </div>
                     <div>
@@ -1762,7 +1841,7 @@ export default function PorkPOSFrontend() {
                         defaultValue={editingSeller.pin}
                         placeholder="เช่น 1234"
                         type="password"
-                        className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
+                        className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#96342F]"
                       />
                     </div>
                   </div>
@@ -1778,7 +1857,7 @@ export default function PorkPOSFrontend() {
                     >
                       ยกเลิก
                     </Button>
-                    <Button onClick={updateSeller} className="h-12 rounded-2xl bg-[#D71920] font-black hover:bg-[#B9151B]">
+                    <Button onClick={updateSeller} className="h-12 rounded-2xl bg-[#96342F] font-black hover:bg-[#742622]">
                       บันทึกแก้ไข
                     </Button>
                   </div>
@@ -1806,7 +1885,7 @@ export default function PorkPOSFrontend() {
                 <p className="text-sm font-black uppercase tracking-[0.18em] text-[#777]">Regular Customer</p>
                 <button
                   onClick={() => setShowAddCustomerModal(true)}
-                  className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FFF3F3] text-[#D71920] transition hover:bg-[#FFE4E6]"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F8ECEB] text-[#96342F] transition hover:bg-[#EFD4D1]"
                   aria-label="Add regular customer"
                 >
                   <Plus size={19} />
@@ -1815,13 +1894,13 @@ export default function PorkPOSFrontend() {
               <div className="sell-customer-panel flex min-h-[172px] flex-1 flex-col justify-start rounded-2xl bg-[#F7F7F7] p-4">
                 <div className="relative mb-3">
                   <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-[#777]" size={18} />
-                  <Input value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} placeholder="ค้นหาลูกค้าขาประจำ" className="h-12 rounded-2xl border-[#DDD] bg-white pl-11 focus-visible:ring-[#D71920]" />
+                  <Input value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} placeholder="ค้นหาลูกค้าขาประจำ" className="h-12 rounded-2xl border-[#DDD] bg-white pl-11 focus-visible:ring-[#96342F]" />
                 </div>
                 <div className="grid max-h-[230px] gap-2 overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable] sm:grid-cols-2 xl:grid-cols-3">
                   {filteredCustomers.map((customer) => {
                     const active = selectedCustomer === customer.id;
                     return (
-                      <button key={customer.id} onClick={() => setSelectedCustomer(customer.id)} className={`rounded-2xl border p-3 text-left ${active ? "border-[#D71920] bg-white text-[#B9151B]" : "border-transparent bg-white text-[#555]"}`}>
+                      <button key={customer.id} onClick={() => setSelectedCustomer(customer.id)} className={`rounded-2xl border p-3 text-left ${active ? "border-[#96342F] bg-white text-[#742622]" : "border-transparent bg-white text-[#555]"}`}>
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <p className="font-black">{customer.name}</p>
@@ -1846,7 +1925,7 @@ export default function PorkPOSFrontend() {
                                 event.stopPropagation();
                                 deleteRegularCustomer(customer.id);
                               }}
-                              className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FEF2F2] text-[#EF4444] transition hover:bg-[#FEE2E2]"
+                              className="flex h-7 w-7 items-center justify-center rounded-full bg-[#F8ECEB] text-[#B94A43] transition hover:bg-[#EFD4D1]"
                               aria-label={`Delete ${customer.name}`}
                             >
                               <Trash2 size={14} />
@@ -1891,7 +1970,7 @@ export default function PorkPOSFrontend() {
                       id="new-customer-name"
                       defaultValue={newCustomerName}
                       placeholder="เช่น คุณสมชาย"
-                      className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
+                      className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#96342F]"
                     />
                   </div>
                   <div>
@@ -1900,7 +1979,7 @@ export default function PorkPOSFrontend() {
                       id="new-customer-address"
                       defaultValue={newCustomerAddress}
                       placeholder="เช่น บ้านเลขที่ / ตลาด / จุดส่งสินค้า"
-                      className="mt-2 min-h-[88px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]"
+                      className="mt-2 min-h-[88px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#96342F]"
                     />
                   </div>
                   <div>
@@ -1909,7 +1988,7 @@ export default function PorkPOSFrontend() {
                       id="new-customer-note"
                       defaultValue={newCustomerNote}
                       placeholder="เช่น ส่งช่วงเย็น / ชอบหมูบด / หมายเหตุพิเศษ"
-                      className="mt-2 min-h-[88px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]"
+                      className="mt-2 min-h-[88px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#96342F]"
                     />
                   </div>
                   <div>
@@ -1922,7 +2001,7 @@ export default function PorkPOSFrontend() {
                             id={`new-customer-price-${product.id}`}
                             defaultValue={product.price}
                             inputMode="decimal"
-                            className="mt-2 h-11 rounded-2xl border-[#DDD] bg-white font-black focus-visible:ring-[#D71920]"
+                            className="mt-2 h-11 rounded-2xl border-[#DDD] bg-white font-black focus-visible:ring-[#96342F]"
                           />
                           <p className="mt-1 text-[11px] font-bold text-[#999]">ราคากลาง {product.price} บาท/กก.</p>
                         </div>
@@ -1944,7 +2023,7 @@ export default function PorkPOSFrontend() {
                   >
                     ยกเลิก
                   </Button>
-                  <Button onClick={addRegularCustomer} className="h-12 rounded-2xl bg-[#D71920] font-black hover:bg-[#B9151B]">
+                  <Button onClick={addRegularCustomer} className="h-12 rounded-2xl bg-[#96342F] font-black hover:bg-[#742622]">
                     เพิ่มขาประจำ
                   </Button>
                 </div>
@@ -1988,7 +2067,7 @@ export default function PorkPOSFrontend() {
                         id="edit-customer-name"
                         defaultValue={editingCustomer.name}
                         placeholder="เช่น คุณแดง"
-                        className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#D71920]"
+                        className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#96342F]"
                       />
                     </div>
                   <div>
@@ -1997,7 +2076,7 @@ export default function PorkPOSFrontend() {
                       id="edit-customer-address"
                       defaultValue={editingCustomer.address || ""}
                       placeholder="เช่น บ้านเลขที่ / ตลาด / จุดส่งสินค้า"
-                      className="mt-2 min-h-[88px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]"
+                      className="mt-2 min-h-[88px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#96342F]"
                     />
                   </div>
                   <div>
@@ -2006,7 +2085,7 @@ export default function PorkPOSFrontend() {
                       id="edit-customer-note"
                       defaultValue={editingCustomer.note || ""}
                       placeholder="เช่น ส่งช่วงเย็น / ชอบหมูบด / หมายเหตุพิเศษ"
-                      className="mt-2 min-h-[88px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]"
+                      className="mt-2 min-h-[88px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#96342F]"
                     />
                   </div>
                   <div>
@@ -2019,7 +2098,7 @@ export default function PorkPOSFrontend() {
                             id={`edit-customer-price-${product.id}`}
                             defaultValue={editingPrices[product.id] || product.price}
                             inputMode="decimal"
-                            className="mt-2 h-11 rounded-2xl border-[#DDD] bg-white font-black focus-visible:ring-[#D71920]"
+                            className="mt-2 h-11 rounded-2xl border-[#DDD] bg-white font-black focus-visible:ring-[#96342F]"
                           />
                           <p className="mt-1 text-[11px] font-bold text-[#999]">ราคากลาง {product.price} บาท/กก.</p>
                         </div>
@@ -2039,7 +2118,7 @@ export default function PorkPOSFrontend() {
                     >
                       ยกเลิก
                     </Button>
-                    <Button onClick={updateRegularCustomer} className="h-12 rounded-2xl bg-[#D71920] font-black hover:bg-[#B9151B]">
+                    <Button onClick={updateRegularCustomer} className="h-12 rounded-2xl bg-[#96342F] font-black hover:bg-[#742622]">
                       บันทึกแก้ไข
                     </Button>
                   </div>
@@ -2049,11 +2128,54 @@ export default function PorkPOSFrontend() {
           );
         })()}
 
+        <section className="mb-6">
+          <div className="mb-3 flex items-end justify-between gap-3">
+            <div>
+              <p className="text-sm font-black uppercase tracking-[0.18em] text-[#777]">หมวดสินค้า</p>
+              <h2 className="mt-1 text-2xl font-black">เลือกประเภทหมู</h2>
+            </div>
+            <p className="text-sm font-bold text-[#777]">
+              {visibleSellProducts.length} รายการ
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-8" role="tablist" aria-label="หมวดสินค้า">
+            {priceCategories.map((category) => {
+              const active = selectedSellCategory === category.id;
+              const selectedCount = selectedProducts.filter((product) => product.category === category.id).length;
+
+              return (
+                <button
+                  key={category.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSelectedSellCategory(category.id)}
+                  className={`flex min-h-[82px] flex-col justify-between rounded-2xl border p-3 text-left transition ${
+                    active
+                      ? "border-[#96342F] bg-[#F8ECEB] text-[#742622] shadow-sm"
+                      : "border-[#E5E5E5] bg-white text-[#555] hover:border-[#C98984] hover:bg-[#FCF8F7]"
+                  }`}
+                >
+                  <span className="text-sm font-black leading-tight">{category.label}</span>
+                  <span className="mt-2 flex items-center justify-between gap-2 text-xs font-bold">
+                    <span>{products.filter((product) => product.category === category.id).length} รายการ</span>
+                    {selectedCount > 0 && (
+                      <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-[#96342F] px-1.5 text-white">
+                        {selectedCount}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
         <div className="sell-main-grid grid gap-6 pb-32 lg:grid-cols-[1fr_390px] lg:pb-0">
           <section className="sell-product-grid grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-3">
-            {effectiveProducts.map((product) => {
+            {visibleSellProducts.map((product) => {
               const amount = Number(orderItems[product.id] || 0);
-              const weight = amount > 0 ? amount / product.price : 0;
+              const weight = amount > 0 && product.price > 0 ? amount / product.price : 0;
               return (
                 <Card
                   key={product.id}
@@ -2066,7 +2188,8 @@ export default function PorkPOSFrontend() {
                     defaultValue={draftOrderItems[product.id]}
                     placeholder="0"
                     inputMode="text"
-                    className="sell-amount-input h-11 rounded-2xl border-[#DDD] pl-10 text-base font-black focus-visible:ring-[#2563EB] sm:h-12 sm:pl-11 sm:text-lg"
+                    disabled={product.price <= 0}
+                    className="sell-amount-input h-11 rounded-2xl border-[#DDD] pl-10 text-base font-black focus-visible:ring-[#2563EB] disabled:bg-[#F3F3F3] disabled:text-[#999] sm:h-12 sm:pl-11 sm:text-lg"
                   /></div><div className="sell-product-stats rounded-2xl bg-[#F7F7F7] p-3"><div className="grid gap-1 text-xs sm:flex sm:justify-between sm:text-sm"><span className="text-[#777]">น้ำหนักที่บันทึกแล้ว</span><b>{weight.toFixed(3)} กก.</b></div><div className="mt-2 grid gap-1 text-xs sm:flex sm:justify-between sm:text-sm"><span className="text-[#777]">บันทึกแล้ว</span><b style={{ color: appTheme.primary }}>฿{amount.toLocaleString()}</b></div></div><Button onClick={() => {
                       const input = document.getElementById(`amount-input-${product.id}`);
                       const addedAmount = parseAmountExpression(input ? input.value : "");
@@ -2075,13 +2198,13 @@ export default function PorkPOSFrontend() {
                       if (input) input.value = "";
                       setDraftOrderItems((current) => ({ ...current, [product.id]: "" }));
                       setOrderItems((current) => ({ ...current, [product.id]: String(nextAmount) }));
-                    }} className="sell-save-button h-11 w-full rounded-2xl text-xs font-black uppercase text-white sm:text-sm" style={{ backgroundColor: appTheme.primary }}>บันทึกรายการ</Button></CardContent>
+                    }} disabled={product.price <= 0} className="sell-save-button h-11 w-full rounded-2xl text-xs font-black uppercase text-white disabled:bg-[#BDBDBD] sm:text-sm" style={{ backgroundColor: product.price > 0 ? appTheme.primary : "#BDBDBD" }}>{product.price > 0 ? "บันทึกรายการ" : "กรุณาตั้งราคาก่อน"}</Button></CardContent>
                 </Card>
               );
             })}
           </section>
 
-          <aside className="hidden lg:sticky lg:top-24 lg:block lg:self-start"><Card className="rounded-3xl border bg-white shadow-lg"><CardContent className="p-5"><div className="mb-5 flex items-center justify-between"><div><h3 className="text-2xl font-black uppercase">Order Summary</h3><p className="text-sm text-[#777]">{activeCustomer.name}</p></div><ReceiptText style={{ color: appTheme.primary }} size={30} /></div><div className="space-y-3">{selectedProducts.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-[#777]">ยังไม่มีรายการสินค้า</div> : selectedProducts.map((product) => <div key={product.id} className="rounded-2xl border border-[#ECECEC] p-4"><div className="flex justify-between gap-3"><div><p className="font-black">{product.name}</p><p className="text-sm text-[#777]">{product.weight.toFixed(3)} กก. x {product.price}</p></div><div className="text-right"><p className="font-black">฿{product.amount.toLocaleString()}</p><button onClick={() => setOrderItems((current) => ({ ...current, [product.id]: "" }))} className="mt-2 text-xs font-bold text-[#EF4444]"><Trash2 size={13} className="mr-1 inline" />ลบ</button></div></div></div>)}</div><div className="mt-5 rounded-2xl bg-[#F7F7F7] p-4"><div className="flex justify-between text-sm"><span className="text-[#777]">รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div><div className="mt-3 border-t pt-3"><div className="flex items-end justify-between"><b>รวมสุทธิ</b><b className="text-3xl" style={{ color: appTheme.primary }}>฿{netTotal.toLocaleString()}</b></div></div></div><Button onClick={() => setPage("checkout")} disabled={selectedProducts.length === 0} className="mt-5 h-12 w-full rounded-2xl text-base font-black uppercase text-white disabled:opacity-50" style={{ backgroundColor: appTheme.primary }}>ไปหน้าสรุปบิล</Button><p className="mt-4 text-center text-xs text-[#777]"><Calculator size={14} className="mr-1 inline" />น้ำหนักแสดง 3 ตำแหน่ง ยอดเงินเป็นตัวตั้ง</p></CardContent></Card></aside>
+          <aside className="hidden lg:sticky lg:top-24 lg:block lg:self-start"><Card className="rounded-3xl border bg-white shadow-lg"><CardContent className="p-5"><div className="mb-5 flex items-center justify-between"><div><h3 className="text-2xl font-black uppercase">Order Summary</h3><p className="text-sm text-[#777]">{activeCustomer.name}</p></div><ReceiptText style={{ color: appTheme.primary }} size={30} /></div><div className="space-y-3">{selectedProducts.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-[#777]">ยังไม่มีรายการสินค้า</div> : selectedProducts.map((product) => <div key={product.id} className="rounded-2xl border border-[#ECECEC] p-4"><div className="flex justify-between gap-3"><div><p className="font-black">{product.name}</p><p className="text-sm text-[#777]">{product.weight.toFixed(3)} กก. x {product.price}</p></div><div className="text-right"><p className="font-black">฿{product.amount.toLocaleString()}</p><button onClick={() => setOrderItems((current) => ({ ...current, [product.id]: "" }))} className="mt-2 text-xs font-bold text-[#B94A43]"><Trash2 size={13} className="mr-1 inline" />ลบ</button></div></div></div>)}</div><div className="mt-5 rounded-2xl bg-[#F7F7F7] p-4"><div className="flex justify-between text-sm"><span className="text-[#777]">รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div><div className="mt-3 border-t pt-3"><div className="flex items-end justify-between"><b>รวมสุทธิ</b><b className="text-3xl" style={{ color: appTheme.primary }}>฿{netTotal.toLocaleString()}</b></div></div></div><Button onClick={() => setPage("checkout")} disabled={selectedProducts.length === 0} className="mt-5 h-12 w-full rounded-2xl text-base font-black uppercase text-white disabled:opacity-50" style={{ backgroundColor: appTheme.primary }}>ไปหน้าสรุปบิล</Button><p className="mt-4 text-center text-xs text-[#777]"><Calculator size={14} className="mr-1 inline" />น้ำหนักแสดง 3 ตำแหน่ง ยอดเงินเป็นตัวตั้ง</p></CardContent></Card></aside>
         </div>
 
         <div className="fixed inset-x-0 bottom-0 z-50 border-t border-[#ECECEC] bg-white/95 px-3 py-3 shadow-[0_-12px_30px_rgba(0,0,0,0.12)] backdrop-blur lg:hidden">
@@ -2131,7 +2254,7 @@ export default function PorkPOSFrontend() {
                   <div key={product.id} className="grid grid-cols-[88px_1fr] gap-3 rounded-2xl border border-[#ECECEC] p-4 md:grid-cols-[104px_1fr_auto] md:items-center">
                     <div className="relative h-20 overflow-hidden rounded-2xl bg-[#F7F7F7] md:h-24">
                       <MeatImage type={product.imageKey} label={product.name} />
-                      <span className="absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-[#D71920] text-xs font-black text-white shadow">{index + 1}</span>
+                      <span className="absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-[#96342F] text-xs font-black text-white shadow">{index + 1}</span>
                     </div>
                     <div>
                       <b>{product.name}</b>
@@ -2165,7 +2288,7 @@ export default function PorkPOSFrontend() {
                     defaultValue={deliveryAddress}
                     onChange={(event) => setDeliveryAddress(event.target.value)}
                     placeholder="ที่อยู่จัดส่ง / หมายเหตุการส่ง"
-                    className="min-h-[90px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]"
+                    className="min-h-[90px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#96342F]"
                   />
                 )}
                 <textarea
@@ -2173,7 +2296,7 @@ export default function PorkPOSFrontend() {
                   defaultValue={orderNote}
                   onChange={(event) => setOrderNote(event.target.value)}
                   placeholder="หมายเหตุในบิล เช่น หั่นบาง / ฝากส่งเย็นนี้"
-                  className="min-h-[90px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]"
+                  className="min-h-[90px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#96342F]"
                 />
               </div>
             </CardBlock>
@@ -2181,7 +2304,7 @@ export default function PorkPOSFrontend() {
           <div ref={receiptRef} className="receipt-print-surface" aria-hidden="true">
             <PrintableReceipt orderId={orderId} />
           </div>
-          <aside className="lg:sticky lg:top-24 lg:self-start"><Card className="overflow-hidden rounded-3xl border bg-white shadow-lg"><div className="bg-[#D71920] p-6 text-white"><p className="text-sm text-white/75">ยอดรวมสุทธิ</p><p className="mt-2 text-5xl font-black">฿{netTotal.toLocaleString()}</p><p className="mt-3 text-sm text-white/80">{orderId}</p></div><CardContent className="p-6"><div className="rounded-2xl bg-[#F7F7F7] p-4"><div className="flex justify-between text-sm"><span className="text-[#777]">รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div><div className="mt-3 flex justify-between border-t pt-3"><b>รวมสุทธิ</b><b className="text-[#D71920]">฿{netTotal.toLocaleString()}</b></div></div><div className="mt-5 grid gap-3"><div className="rounded-2xl border p-4"><p className="text-sm text-[#777]">สถานะชำระเงิน</p><div className="mt-2"><StatusBadge value={paymentStatus} /></div></div><div className="rounded-2xl border p-4"><p className="text-sm text-[#777]">สถานะจัดส่ง</p><div className="mt-2"><StatusBadge value={deliveryStatus} /></div></div></div><Button onClick={saveMockOrder} className="mt-5 h-12 w-full rounded-2xl bg-[#D71920] text-base font-black uppercase hover:bg-[#B9151B]">บันทึกบิล Mock</Button><div className="mt-3 grid grid-cols-2 gap-3"><Button onClick={() => exportReceiptPdf(orderId)} disabled={receiptBusy || selectedProducts.length === 0} variant="outline" className="h-12 rounded-2xl font-bold disabled:opacity-50"><FileText size={17} className="mr-2" />{receiptBusy ? "กำลังทำ PDF" : "ออก PDF"}</Button><Button onClick={printReceipt} disabled={selectedProducts.length === 0} variant="outline" className="h-12 rounded-2xl font-bold disabled:opacity-50"><Printer size={17} className="mr-2" />พิมพ์</Button></div><p className="mt-4 rounded-2xl bg-[#F7F7F7] p-4 text-xs leading-6 text-[#777]">PDF/Print ใช้ข้อมูลบิลปัจจุบัน ส่วนปุ่มบันทึกบิลจะส่งข้อมูลไป Google Sheets เมื่อเชื่อมต่ออยู่</p></CardContent></Card></aside>
+          <aside className="lg:sticky lg:top-24 lg:self-start"><Card className="overflow-hidden rounded-3xl border bg-white shadow-lg"><div className="bg-[#96342F] p-6 text-white"><p className="text-sm text-white/75">ยอดรวมสุทธิ</p><p className="mt-2 text-5xl font-black">฿{netTotal.toLocaleString()}</p><p className="mt-3 text-sm text-white/80">{orderId}</p></div><CardContent className="p-6"><div className="rounded-2xl bg-[#F7F7F7] p-4"><div className="flex justify-between text-sm"><span className="text-[#777]">รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div><div className="mt-3 flex justify-between border-t pt-3"><b>รวมสุทธิ</b><b className="text-[#96342F]">฿{netTotal.toLocaleString()}</b></div></div><div className="mt-5 grid gap-3"><div className="rounded-2xl border p-4"><p className="text-sm text-[#777]">สถานะชำระเงิน</p><div className="mt-2"><StatusBadge value={paymentStatus} /></div></div><div className="rounded-2xl border p-4"><p className="text-sm text-[#777]">สถานะจัดส่ง</p><div className="mt-2"><StatusBadge value={deliveryStatus} /></div></div></div><Button onClick={saveOrder} className="mt-5 h-12 w-full rounded-2xl bg-[#96342F] text-base font-black uppercase hover:bg-[#742622]">บันทึกบิล</Button><div className="mt-3 grid grid-cols-2 gap-3"><Button onClick={() => exportReceiptPdf(orderId)} disabled={receiptBusy || selectedProducts.length === 0} variant="outline" className="h-12 rounded-2xl font-bold disabled:opacity-50"><FileText size={17} className="mr-2" />{receiptBusy ? "กำลังทำ PDF" : "ออก PDF"}</Button><Button onClick={printReceipt} disabled={selectedProducts.length === 0} variant="outline" className="h-12 rounded-2xl font-bold disabled:opacity-50"><Printer size={17} className="mr-2" />พิมพ์</Button></div><p className="mt-4 rounded-2xl bg-[#F7F7F7] p-4 text-xs leading-6 text-[#777]">PDF/Print ใช้ข้อมูลบิลปัจจุบัน ส่วนปุ่มบันทึกบิลจะส่งข้อมูลไป Google Sheets เมื่อเชื่อมต่ออยู่</p></CardContent></Card></aside>
         </div>
       </AppShell>
     );
@@ -2195,7 +2318,7 @@ export default function PorkPOSFrontend() {
       <AppShell>
         <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <PageTitle title="รายการติดตามบิล" subtitle={`ดูรายการของ ${formatThaiDate(selectedOrderDate)}`} compact />
-          <Button onClick={goToFreshSale} variant="outline" className="h-12 rounded-2xl border-[#D71920] px-5 font-black text-[#D71920] hover:bg-[#FFF3F3]">
+          <Button onClick={goToFreshSale} variant="outline" className="h-12 rounded-2xl border-[#96342F] px-5 font-black text-[#96342F] hover:bg-[#F8ECEB]">
             <ArrowLeft size={18} className="mr-2" />
             กลับไปเลือกรายการ
           </Button>
@@ -2207,18 +2330,18 @@ export default function PorkPOSFrontend() {
               <div className="mb-4 flex items-center justify-between gap-3">
                 <button
                   onClick={() => setSelectedOrderDate(shiftMonth(selectedOrderDate, -1))}
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F7F7F7] text-[#555] hover:bg-[#FFF3F3] hover:text-[#D71920]"
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F7F7F7] text-[#555] hover:bg-[#F8ECEB] hover:text-[#96342F]"
                   aria-label="Previous month"
                 >
                   <ArrowLeft size={18} />
                 </button>
                 <div className="text-center">
-                  <p className="text-xs font-black uppercase tracking-[0.18em] text-[#D71920]">Calendar</p>
+                  <p className="text-xs font-black uppercase tracking-[0.18em] text-[#96342F]">Calendar</p>
                   <h3 className="text-2xl font-black">{formatThaiMonth(selectedOrderDate)}</h3>
                 </div>
                 <button
                   onClick={() => setSelectedOrderDate(shiftMonth(selectedOrderDate, 1))}
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F7F7F7] text-[#555] hover:bg-[#FFF3F3] hover:text-[#D71920]"
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F7F7F7] text-[#555] hover:bg-[#F8ECEB] hover:text-[#96342F]"
                   aria-label="Next month"
                 >
                   <ArrowRight size={18} />
@@ -2228,7 +2351,7 @@ export default function PorkPOSFrontend() {
               <Button
                 onClick={() => setSelectedOrderDate(formatDateKey(new Date()))}
                 variant="outline"
-                className="mb-4 h-11 w-full rounded-2xl border-[#D71920] font-black text-[#D71920] hover:bg-[#FFF3F3]"
+                className="mb-4 h-11 w-full rounded-2xl border-[#96342F] font-black text-[#96342F] hover:bg-[#F8ECEB]"
               >
                 <CalendarDays size={17} className="mr-2" />
                 วันนี้
@@ -2247,16 +2370,16 @@ export default function PorkPOSFrontend() {
                       onClick={() => setSelectedOrderDate(day.key)}
                       className={`relative min-h-[58px] rounded-2xl border p-2 text-left transition ${
                         day.key === selectedOrderDate
-                          ? "border-[#D71920] bg-[#FFF3F3] text-[#B9151B]"
+                          ? "border-[#96342F] bg-[#F8ECEB] text-[#742622]"
                           : day.summary
-                            ? "border-[#FECACA] bg-white text-[#222] hover:bg-[#FFF7F7]"
+                            ? "border-[#D9AAA6] bg-white text-[#222] hover:bg-[#FCF8F7]"
                             : "border-[#ECECEC] bg-white text-[#999] hover:bg-[#F7F7F7]"
                       }`}
                     >
                       <span className="text-sm font-black">{day.day}</span>
                       {day.isToday && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#2563EB]" />}
                       {day.summary && (
-                        <span className="mt-2 block rounded-full bg-[#D71920] px-2 py-0.5 text-center text-[10px] font-black text-white">
+                        <span className="mt-2 block rounded-full bg-[#96342F] px-2 py-0.5 text-center text-[10px] font-black text-white">
                           {day.summary.count} บิล
                         </span>
                       )}
@@ -2281,11 +2404,11 @@ export default function PorkPOSFrontend() {
               <CardContent className="space-y-4 p-5">
                 <div className="relative">
                   <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-[#777]" size={19} />
-                  <Input value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} placeholder="ค้นหาเลขบิล ลูกค้า หรือผู้ขาย" className="h-12 rounded-2xl border-[#DDD] pl-12 focus-visible:ring-[#D71920]" />
+                  <Input value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} placeholder="ค้นหาเลขบิล ลูกค้า หรือผู้ขาย" className="h-12 rounded-2xl border-[#DDD] pl-12 focus-visible:ring-[#96342F]" />
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {filters.map(([id, label]) => (
-                    <button key={id} onClick={() => setOrderFilter(id)} className={`rounded-full px-4 py-2 text-sm font-bold ${orderFilter === id ? "bg-[#D71920] text-white" : "bg-[#F3F3F3] text-[#777]"}`}>
+                    <button key={id} onClick={() => setOrderFilter(id)} className={`rounded-full px-4 py-2 text-sm font-bold ${orderFilter === id ? "bg-[#96342F] text-white" : "bg-[#F3F3F3] text-[#777]"}`}>
                       {label}
                     </button>
                   ))}
@@ -2296,7 +2419,7 @@ export default function PorkPOSFrontend() {
             {filteredOrders.length === 0 ? (
               <Card className="rounded-3xl border border-dashed bg-white shadow-sm">
                 <CardContent className="p-10 text-center">
-                  <CalendarDays className="mx-auto mb-3 text-[#D71920]" size={34} />
+                  <CalendarDays className="mx-auto mb-3 text-[#96342F]" size={34} />
                   <h3 className="text-xl font-black">ไม่มีบิลในวันที่เลือก</h3>
                   <p className="mt-2 text-sm text-[#777]">ลองเลือกวันอื่น หรือปรับ filter/search ด้านบน</p>
                 </CardContent>
@@ -2312,7 +2435,7 @@ export default function PorkPOSFrontend() {
                           <p className="mt-1 text-sm text-[#777]">{order.customerName} · {order.time} · {order.seller}</p>
                         </div>
                         <div className="text-right">
-                          <p className="text-2xl font-black text-[#D71920]">฿{order.total.toLocaleString()}</p>
+                          <p className="text-2xl font-black text-[#96342F]">฿{order.total.toLocaleString()}</p>
                           <StatusBadge value={order.orderStatus} />
                         </div>
                       </div>
@@ -2344,7 +2467,7 @@ export default function PorkPOSFrontend() {
                 <CardContent className="p-6">
                   <div className="mb-5 flex items-start justify-between gap-3">
                     <div>
-                      <p className="text-xs font-black uppercase tracking-[0.25em] text-[#D71920]">Saved Order</p>
+                      <p className="text-xs font-black uppercase tracking-[0.25em] text-[#96342F]">Saved Order</p>
                       <h3 className="mt-1 text-3xl font-black">{viewingOrder.orderId}</h3>
                       <p className="mt-1 text-sm text-[#777]">{viewingOrder.customerName} · {viewingOrder.time} · ผู้ขาย {viewingOrder.seller}</p>
                     </div>
@@ -2370,7 +2493,7 @@ export default function PorkPOSFrontend() {
                                   id={`edit-order-item-${viewingOrder.orderId}-${item.productId}`}
                                   defaultValue={item.amount}
                                   inputMode="decimal"
-                                  className="h-12 rounded-2xl border-[#DDD] text-lg font-black focus-visible:ring-[#D71920]"
+                                  className="h-12 rounded-2xl border-[#DDD] text-lg font-black focus-visible:ring-[#96342F]"
                                 />
                               </div>
                             </div>
@@ -2416,13 +2539,13 @@ export default function PorkPOSFrontend() {
                           id={`edit-delivery-address-${viewingOrder.orderId}`}
                           defaultValue={viewingOrder.deliveryAddress || ""}
                           placeholder="ที่อยู่จัดส่ง / หมายเหตุการส่ง"
-                          className="min-h-[90px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]"
+                          className="min-h-[90px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#96342F]"
                         />
                         <textarea
                           id={`edit-order-note-${viewingOrder.orderId}`}
                           defaultValue={viewingOrder.note || ""}
                           placeholder="หมายเหตุในบิล"
-                          className="min-h-[90px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#D71920]"
+                          className="min-h-[90px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#96342F]"
                         />
                       </div>
                     </div>
@@ -2434,7 +2557,7 @@ export default function PorkPOSFrontend() {
                         <InfoBox label="ที่อยู่จัดส่ง" value={viewingOrder.deliveryAddress || "-"} />
                         <div className="rounded-2xl bg-white p-4">
                           <p className="text-sm text-[#777]">ยอดรวมเดิม</p>
-                          <p className="mt-1 text-3xl font-black text-[#D71920]">฿{viewingOrder.total.toLocaleString()}</p>
+                          <p className="mt-1 text-3xl font-black text-[#96342F]">฿{viewingOrder.total.toLocaleString()}</p>
                         </div>
                         <div className="rounded-2xl bg-white p-4">
                           <p className="text-sm text-[#777]">ยอดรวมจากรายการปัจจุบัน</p>
@@ -2445,7 +2568,7 @@ export default function PorkPOSFrontend() {
                       </div>
 
                       <div className="mt-6 grid gap-3">
-                        <Button onClick={() => updateSavedOrder(viewingOrder.orderId)} className="h-12 rounded-2xl bg-[#D71920] font-black hover:bg-[#B9151B]">
+                        <Button onClick={() => updateSavedOrder(viewingOrder.orderId)} className="h-12 rounded-2xl bg-[#96342F] font-black hover:bg-[#742622]">
                           บันทึกแก้ไขบิล
                         </Button>
                         <Button onClick={closeSavedOrder} variant="outline" className="h-12 rounded-2xl font-black">
@@ -2464,93 +2587,150 @@ export default function PorkPOSFrontend() {
   }
 
   if (page === "prices") {
+    const activePriceCategory = priceCategories.find((category) => category.id === selectedPriceCategory);
+    const activePriceProducts = activePriceCategory
+      ? products.filter((product) => product.category === activePriceCategory.id)
+      : [];
+
     return (
       <AppShell>
         <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <PageTitle title="ตั้งราคาหมูประจำสัปดาห์" subtitle="ราคากลาง ใช้ร่วมกันทุกผู้ขาย" compact />
-          <div className="rounded-2xl bg-white px-4 py-2 text-sm font-bold text-[#777] shadow-sm">
-            <CalendarDays size={16} className="mr-2 inline" />
-            2026-W20
+          <PageTitle
+            title={activePriceCategory ? activePriceCategory.label : "ตั้งราคาหมูประจำสัปดาห์"}
+            subtitle={activePriceCategory ? "แก้ราคากลางของสินค้าในหมวดนี้" : "เลือกหมวดสินค้าเพื่อเข้าไปตั้งราคา"}
+            compact
+          />
+          <div className="flex flex-wrap gap-3">
+            {activePriceCategory && (
+              <Button
+                onClick={() => setSelectedPriceCategory(null)}
+                variant="outline"
+                className="h-12 rounded-2xl border-[#96342F] px-5 font-black text-[#96342F] hover:bg-[#F8ECEB]"
+              >
+                <ArrowLeft size={18} className="mr-2" />
+                กลับไปเลือกหมวด
+              </Button>
+            )}
+            <div className="rounded-2xl bg-white px-4 py-3 text-sm font-bold text-[#777] shadow-sm">
+              <CalendarDays size={16} className="mr-2 inline" />
+              2026-W20
+            </div>
           </div>
         </div>
 
         <Card className="rounded-3xl border bg-white shadow-sm">
           <CardContent className="p-6">
-            <div className="mb-6 grid gap-3 md:grid-cols-2">
-              <Button
-                onClick={copyLastWeekPrices}
-                variant="outline"
-                className="h-12 rounded-2xl border-[#DDD] font-black uppercase"
-              >
-                <Copy size={18} className="mr-2" />
-                คัดลอกราคาจากสัปดาห์ที่แล้ว
-              </Button>
+            {!activePriceCategory ? (
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                {priceCategories.map((category) => {
+                  const categoryProducts = products.filter((product) => product.category === category.id);
+                  const pricedCount = categoryProducts.filter((product) => Number(product.price || 0) > 0).length;
 
-              <Button
-                onClick={saveAllDraftPrices}
-                className="h-12 rounded-2xl bg-[#D71920] font-black uppercase hover:bg-[#B9151B]"
-              >
-                <Save size={18} className="mr-2" />
-                บันทึกราคาสัปดาห์นี้
-              </Button>
-            </div>
-
-            <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-              {products.map((product) => (
-                <Card
-                  key={product.id}
-                  className="overflow-hidden rounded-3xl border border-[#ECECEC] bg-white shadow-md transition hover:-translate-y-1 hover:shadow-xl"
-                >
-                  <div className="relative h-48 overflow-hidden">
-                    <MeatImage type={product.imageKey} label={product.name} />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
-                    <div className="absolute bottom-4 left-4 right-4 text-white">
-                      <h3 className="text-xl font-black uppercase">{product.name}</h3>
-                      <div className="mt-2 inline-flex rounded-full bg-white/20 px-3 py-1 text-sm font-bold text-white backdrop-blur">
-                        ราคาปัจจุบัน {product.price} บาท/กก.
-                      </div>
-                    </div>
-                  </div>
-
-                  <CardContent className="space-y-4 p-4">
-                    <div>
-                      <label className="mb-2 block text-sm font-black uppercase text-[#555]">
-                        ตั้งราคาต่อกิโลใหม่
-                      </label>
-                      <Input
-                        id={`price-input-${product.id}`}
-                        defaultValue={draftPrices[product.id]}
-                        onBlur={(event) => {
-                          const cleanValue = event.target.value.replace(/[^0-9.]/g, "");
-                          event.target.value = cleanValue;
-                          setDraftPrices((current) => ({
-                            ...current,
-                            [product.id]: cleanValue,
-                          }));
-                        }}
-                        placeholder="0"
-                        inputMode="decimal"
-                        className="h-12 rounded-2xl border-[#DDD] bg-white text-lg font-black focus-visible:ring-[#D71920]"
-                      />
-                    </div>
-
-                    <div className="rounded-2xl bg-[#F7F7F7] p-4">
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="text-[#777]">ราคาที่ใช้ตอนนี้</span>
-                        <b className="text-[#D71920]">{product.price} บาท/กก.</b>
-                      </div>
-                    </div>
-
-                    <Button
-                      onClick={() => updateProductPrice(product.id)}
-                      className="h-11 w-full rounded-2xl bg-[#D71920] font-black uppercase hover:bg-[#B9151B]"
+                  return (
+                    <button
+                      key={category.id}
+                      type="button"
+                      onClick={() => setSelectedPriceCategory(category.id)}
+                      className="group overflow-hidden rounded-3xl border border-[#ECECEC] bg-white text-left shadow-sm transition hover:-translate-y-1 hover:border-[#96342F] hover:shadow-xl"
                     >
-                      บันทึกราคาสินค้านี้
-                    </Button>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
+                      <div className="relative h-36 overflow-hidden">
+                        <MeatImage type={category.imageKey} label={category.label} />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
+                        <div className="absolute bottom-4 left-4 right-4 text-white">
+                          <p className="text-xs font-black uppercase tracking-[0.18em] text-white/70">Price Group</p>
+                          <h3 className="mt-1 text-2xl font-black">{category.label}</h3>
+                        </div>
+                      </div>
+                      <div className="p-4">
+                        <p className="min-h-[40px] text-sm font-bold text-[#777]">{category.description}</p>
+                        <div className="mt-4 flex items-center justify-between rounded-2xl bg-[#F7F7F7] px-4 py-3">
+                          <span className="text-sm font-black text-[#555]">{categoryProducts.length} รายการ</span>
+                          <span className="rounded-full bg-[#F8ECEB] px-3 py-1 text-xs font-black text-[#96342F]">{pricedCount} มีราคา</span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <>
+                <div className="mb-6 grid gap-3 md:grid-cols-2">
+                  <Button
+                    onClick={copyLastWeekPrices}
+                    variant="outline"
+                    className="h-12 rounded-2xl border-[#DDD] font-black uppercase"
+                  >
+                    <Copy size={18} className="mr-2" />
+                    คัดลอกราคาจากสัปดาห์ที่แล้ว
+                  </Button>
+
+                  <Button
+                    onClick={saveAllDraftPrices}
+                    className="h-12 rounded-2xl bg-[#96342F] font-black uppercase hover:bg-[#742622]"
+                  >
+                    <Save size={18} className="mr-2" />
+                    บันทึกราคาสัปดาห์นี้
+                  </Button>
+                </div>
+
+                <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+                  {activePriceProducts.map((product) => (
+                    <Card
+                      key={product.id}
+                      className="overflow-hidden rounded-3xl border border-[#ECECEC] bg-white shadow-md transition hover:-translate-y-1 hover:shadow-xl"
+                    >
+                      <div className="relative h-40 overflow-hidden">
+                        <MeatImage type={product.imageKey} label={product.name} />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
+                        <div className="absolute bottom-4 left-4 right-4 text-white">
+                          <h3 className="text-xl font-black uppercase">{product.name}</h3>
+                          <div className="mt-2 inline-flex rounded-full bg-white/20 px-3 py-1 text-sm font-bold text-white backdrop-blur">
+                            ราคาปัจจุบัน {product.price} บาท/กก.
+                          </div>
+                        </div>
+                      </div>
+
+                      <CardContent className="space-y-4 p-4">
+                        <div>
+                          <label className="mb-2 block text-sm font-black uppercase text-[#555]">
+                            ตั้งราคาต่อกิโลใหม่
+                          </label>
+                          <Input
+                            id={`price-input-${product.id}`}
+                            defaultValue={draftPrices[product.id]}
+                            onBlur={(event) => {
+                              const cleanValue = event.target.value.replace(/[^0-9.]/g, "");
+                              event.target.value = cleanValue;
+                              setDraftPrices((current) => ({
+                                ...current,
+                                [product.id]: cleanValue,
+                              }));
+                            }}
+                            placeholder="0"
+                            inputMode="decimal"
+                            className="h-12 rounded-2xl border-[#DDD] bg-white text-lg font-black focus-visible:ring-[#96342F]"
+                          />
+                        </div>
+
+                        <div className="rounded-2xl bg-[#F7F7F7] p-4">
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="text-[#777]">ราคาที่ใช้ตอนนี้</span>
+                            <b className="text-[#96342F]">{product.price} บาท/กก.</b>
+                          </div>
+                        </div>
+
+                        <Button
+                          onClick={() => updateProductPrice(product.id)}
+                          className="h-11 w-full rounded-2xl bg-[#96342F] font-black uppercase hover:bg-[#742622]"
+                        >
+                          บันทึกราคาสินค้านี้
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              </>
+            )}
           </CardContent>
         </Card>
       </AppShell>
@@ -2563,15 +2743,15 @@ export default function PorkPOSFrontend() {
         <PageTitle title="Dashboard" subtitle="สรุปยอดขาย ลูกค้า สินค้า เงินค้าง งานส่ง น้ำหนัก และผลกระทบราคา" />
 
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
-          <DashCard label="ยอดขายรวม" value={`฿${dashboard.totalSales.toLocaleString()}`} icon={BarChart3} color="#D71920" />
+          <DashCard label="ยอดขายรวม" value={`฿${dashboard.totalSales.toLocaleString()}`} icon={BarChart3} color="#C98984" />
           <DashCard label="ยอดจ่ายแล้ว" value={`฿${dashboard.paidTotal.toLocaleString()}`} icon={CheckCircle2} color="#16A34A" />
-          <DashCard label="ยอดยังไม่จ่าย" value={`฿${dashboard.unpaidTotal.toLocaleString()}`} icon={XCircle} color="#EF4444" />
+          <DashCard label="ยอดยังไม่จ่าย" value={`฿${dashboard.unpaidTotal.toLocaleString()}`} icon={XCircle} color="#B94A43" />
           <DashCard label="รอจัดส่ง" value={dashboard.pendingCount} icon={Truck} color="#F59E0B" />
           <DashCard label="เฉลี่ยต่อบิล" value={`฿${averageBill.toLocaleString()}`} icon={ReceiptText} color="#8B5CF6" />
           <DashCard label="น้ำหนักรวม" value={`${totalKg.toFixed(2)} กก.`} icon={Scale} color="#2563EB" />
         </div>
 
-        <div className="mt-6 grid gap-6 xl:grid-cols-[1.35fr_0.9fr]">
+        <div className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(400px,0.9fr)]">
           <CardBlock
             title={dashboardRange === "daily" ? "ยอดขายรายวัน" : dashboardRange === "monthly" ? "ยอดขายรายเดือน" : "ยอดขายรายปี"}
             action={
@@ -2600,7 +2780,7 @@ export default function PorkPOSFrontend() {
           </CardBlock>
 
           <CardBlock title="Top สินค้าขายดี">
-            <BarChart data={productSalesData.slice(0, 8)} valuePrefix="฿" valueSuffix="" color="#B9151B" subLabel="ครั้ง" showKg />
+            <BarChart data={productSalesData.slice(0, 8)} valuePrefix="฿" valueSuffix="" color="#742622" subLabel="ครั้ง" showKg />
           </CardBlock>
         </div>
 
@@ -2619,7 +2799,7 @@ export default function PorkPOSFrontend() {
 
         <div className="mt-6 grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
           <CardBlock title="ยอดขายแยกตามผู้ขาย">
-            <BarChart data={sellerSalesData} valuePrefix="฿" valueSuffix="" color="#D71920" subLabel="บิล" />
+            <BarChart data={sellerSalesData} valuePrefix="฿" valueSuffix="" color="#96342F" subLabel="บิล" />
           </CardBlock>
 
           <CardBlock title="จ่ายแล้ว / ยังไม่จ่าย">
@@ -2647,7 +2827,7 @@ export default function PorkPOSFrontend() {
   }
 
   function PageTitle({ title, subtitle, compact = false }) {
-    return <div className={compact ? "" : "mb-6"}><p className="mb-2 text-xs font-black uppercase tracking-[0.25em] text-[#D71920]">Pork POS</p><h2 className="text-3xl font-black uppercase leading-tight md:text-4xl">{title}</h2><p className="mt-1 text-[#777]">{subtitle}</p></div>;
+    return <div className={compact ? "" : "mb-6"}><p className="mb-2 text-xs font-black uppercase tracking-[0.25em] text-[#96342F]">ร้านหมูชาญชัย</p><h2 className="text-3xl font-black uppercase leading-tight md:text-4xl">{title}</h2><p className="mt-1 text-[#777]">{subtitle}</p></div>;
   }
 
   function CardBlock({ title, action, children }) {
@@ -2671,7 +2851,7 @@ export default function PorkPOSFrontend() {
           <button
             key={id}
             onClick={() => onChange(id)}
-            className={`rounded-xl px-4 py-2 text-sm font-black transition ${value === id ? "bg-[#D71920] text-white shadow-sm" : "text-[#777] hover:text-[#D71920]"}`}
+            className={`rounded-xl px-4 py-2 text-sm font-black transition ${value === id ? "bg-[#96342F] text-white shadow-sm" : "text-[#777] hover:text-[#96342F]"}`}
           >
             {label}
           </button>
@@ -2685,7 +2865,7 @@ export default function PorkPOSFrontend() {
   }
 
   function StatusButton({ active, color, onClick, children }) {
-    const activeClass = { green: "border-[#22C55E] bg-[#ECFDF5] text-[#16A34A]", red: "border-[#EF4444] bg-[#FEF2F2] text-[#EF4444]", blue: "border-[#3B82F6] bg-[#EFF6FF] text-[#3B82F6]", orange: "border-[#F59E0B] bg-[#FFFBEB] text-[#F59E0B]" };
+    const activeClass = { green: "border-[#22C55E] bg-[#ECFDF5] text-[#16A34A]", red: "border-[#B94A43] bg-[#F8ECEB] text-[#B94A43]", blue: "border-[#3B82F6] bg-[#EFF6FF] text-[#3B82F6]", orange: "border-[#F59E0B] bg-[#FFFBEB] text-[#F59E0B]" };
     return <button onClick={onClick} className={`rounded-2xl border p-4 text-left font-black ${active ? activeClass[color] : "border-[#ECECEC] bg-white text-[#222]"}`}>{children}</button>;
   }
 
@@ -2693,7 +2873,7 @@ export default function PorkPOSFrontend() {
     return <Card className="rounded-3xl border bg-white shadow-sm"><CardContent className="p-5"><div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl text-white" style={{ backgroundColor: color }}><Icon size={24} /></div><p className="text-sm text-[#777]">{label}</p><p className="mt-2 text-3xl font-black" style={{ color }}>{value}</p></CardContent></Card>;
   }
 
-  function BarChart({ data, valuePrefix = "", valueSuffix = "", color = "#D71920", subLabel = "", showKg = false }) {
+  function BarChart({ data, valuePrefix = "", valueSuffix = "", color = "#96342F", subLabel = "", showKg = false }) {
     const maxValue = Math.max(...data.map((item) => item.value), 1);
     return (
       <div className="space-y-4">
@@ -2733,7 +2913,7 @@ export default function PorkPOSFrontend() {
         <div className="relative mx-auto h-44 w-44 rounded-full" style={{ background: `conic-gradient(${segments})` }}>
           <div className="absolute inset-6 flex flex-col items-center justify-center rounded-full bg-white text-center shadow-inner">
             <p className="text-xs font-bold text-[#777]">{centerLabel}</p>
-            <p className="mt-1 text-xl font-black text-[#D71920]">{centerValue}</p>
+            <p className="mt-1 text-xl font-black text-[#96342F]">{centerValue}</p>
           </div>
         </div>
         <div className="space-y-3">
@@ -2780,40 +2960,131 @@ export default function PorkPOSFrontend() {
   }
 
   function MiniLineChart({ data }) {
-    const maxValue = Math.max(...data.map((item) => item.value), 1);
+    const values = data.map((item) => Number(item.value || 0));
+    const maxValue = Math.max(...values, 1);
+    const roughStep = maxValue / 5;
+    const magnitude = 10 ** Math.floor(Math.log10(roughStep || 1));
+    const normalizedStep = roughStep / magnitude;
+    const stepFactor = normalizedStep <= 1 ? 1 : normalizedStep <= 2 ? 2 : normalizedStep <= 5 ? 5 : 10;
+    const yStep = stepFactor * magnitude;
+    const yMax = yStep * 5;
+    const chartWidth = 760;
+    const chartHeight = 292;
+    const plotLeft = 58;
+    const plotRight = 18;
+    const plotTop = 26;
+    const plotBottom = 205;
+    const plotWidth = chartWidth - plotLeft - plotRight;
+    const plotHeight = plotBottom - plotTop;
+    const yTicks = Array.from({ length: 6 }, (_, index) => index * yStep);
     const points = data.map((item, index) => {
-      const x = data.length === 1 ? 50 : (index / (data.length - 1)) * 100;
-      const y = 82 - (item.value / maxValue) * 62;
+      const x = data.length === 1
+        ? plotLeft + plotWidth / 2
+        : plotLeft + (index / (data.length - 1)) * plotWidth;
+      const y = plotBottom - (Number(item.value || 0) / yMax) * plotHeight;
       return { ...item, x, y };
     });
     const polyline = points.map((point) => `${point.x},${point.y}`).join(" ");
-    const labelStep = data.length > 10 ? Math.ceil(data.length / 6) : 1;
-    const total = data.reduce((sum, item) => sum + Number(item.value || 0), 0);
+    const total = values.reduce((sum, value) => sum + value, 0);
+    const average = data.length ? total / data.length : 0;
+    const averageY = plotBottom - (average / yMax) * plotHeight;
+    const xLabelStep = Math.max(1, Math.ceil(data.length / 7));
     const best = data.reduce((bestItem, item) => (item.value > bestItem.value ? item : bestItem), data[0] || { label: "-", value: 0 });
+    const formatAxisValue = (value) => {
+      if (value >= 1000000) return `${(value / 1000000).toFixed(value % 1000000 === 0 ? 0 : 1)}M`;
+      if (value >= 1000) return `${(value / 1000).toFixed(value % 1000 === 0 ? 0 : 1)}k`;
+      return value.toLocaleString();
+    };
 
     return (
       <div>
-        <div className="rounded-2xl bg-[#F7F7F7] p-5">
-          <div className="mb-4 grid gap-3 sm:grid-cols-3">
-            <InfoBox label="รวมช่วงนี้" value={`฿${total.toLocaleString()}`} />
-            <InfoBox label="จุดสูงสุด" value={best.label} />
-            <InfoBox label="ยอดสูงสุด" value={`฿${Number(best.value || 0).toLocaleString()}`} />
+        <div className="rounded-2xl border border-[#ECECEC] bg-white p-4 sm:p-5">
+          <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-stretch lg:justify-between">
+            <div className="grid flex-1 gap-3 sm:grid-cols-3">
+              <InfoBox label="รวมช่วงนี้" value={`฿${total.toLocaleString()}`} />
+              <InfoBox label="จุดสูงสุด" value={best.label} />
+              <InfoBox label="ยอดสูงสุด" value={`฿${Number(best.value || 0).toLocaleString()}`} />
+            </div>
+            <div className="flex min-w-[160px] items-center justify-between rounded-2xl border border-[#EFD4D1] bg-[#F8ECEB] px-4 py-3 lg:flex-col lg:items-end lg:justify-center">
+              <span className="text-xs font-black uppercase text-[#777]">ยอดเฉลี่ย</span>
+              <b className="text-xl font-black text-[#96342F]">฿{Math.round(average).toLocaleString()}</b>
+            </div>
           </div>
-          <svg viewBox="0 0 100 100" className="h-60 w-full overflow-visible">
-            <line x1="0" x2="100" y1="84" y2="84" stroke="#E5E7EB" strokeWidth="1" />
-            <line x1="0" x2="100" y1="52" y2="52" stroke="#E5E7EB" strokeWidth="0.7" />
-            <line x1="0" x2="100" y1="20" y2="20" stroke="#E5E7EB" strokeWidth="0.7" />
-            <polyline points={polyline} fill="none" stroke="#D71920" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-            {points.map((point, index) => {
-              const showLabel = index === 0 || index === points.length - 1 || index % labelStep === 0;
-              return (
-              <g key={`${point.label}-${index}`}>
-                <circle cx={point.x} cy={point.y} r="3.2" fill="#D71920" />
-                {showLabel && <text x={point.x} y="96" textAnchor="middle" fontSize="4" fill="#777">{point.label}</text>}
-              </g>
-              );
-            })}
-          </svg>
+          <div className="w-full overflow-hidden">
+            <svg
+              viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+              className="h-auto max-h-[292px] w-full"
+              preserveAspectRatio="xMidYMid meet"
+              role="img"
+              aria-label="กราฟยอดขาย"
+            >
+              {yTicks.map((tick) => {
+                const y = plotBottom - (tick / yMax) * plotHeight;
+                return (
+                  <g key={tick}>
+                    <line x1={plotLeft} x2={chartWidth - plotRight} y1={y} y2={y} stroke="#E5E7EB" strokeWidth="1" />
+                    <text x={plotLeft - 12} y={y + 4} textAnchor="end" fontSize="12" fontWeight="700" fill="#777">
+                      {formatAxisValue(tick)}
+                    </text>
+                  </g>
+                );
+              })}
+
+              <line x1={plotLeft} x2={plotLeft} y1={plotTop} y2={plotBottom} stroke="#C9C9C9" strokeWidth="1.2" />
+              <line x1={plotLeft} x2={chartWidth - plotRight} y1={plotBottom} y2={plotBottom} stroke="#C9C9C9" strokeWidth="1.2" />
+
+              <line
+                x1={plotLeft}
+                x2={chartWidth - plotRight}
+                y1={averageY}
+                y2={averageY}
+                stroke="#DCA8A4"
+                strokeWidth="2"
+                strokeDasharray="7 7"
+              />
+
+              <polyline
+                points={polyline}
+                fill="none"
+                stroke="#C98984"
+                strokeWidth="4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+
+              {points.map((point, index) => {
+                const showXAxisLabel = index === 0 || index === points.length - 1 || index % xLabelStep === 0;
+                const showValueLabel = Number(point.value || 0) > 0;
+
+                return (
+                  <g key={`${point.label}-${index}`}>
+                    <circle cx={point.x} cy={point.y} r="4.5" fill="#FFFFFF" stroke="#96342F" strokeWidth="2.5" />
+                    {showValueLabel && (
+                      <text x={point.x} y={Math.max(point.y - 11, 16)} textAnchor="middle" fontSize="10" fontWeight="900" fill="#742622">
+                        {formatAxisValue(Number(point.value || 0))}
+                      </text>
+                    )}
+                    {showXAxisLabel && (
+                      <>
+                        <line x1={point.x} x2={point.x} y1={plotBottom} y2={plotBottom + 5} stroke="#BDBDBD" strokeWidth="1" />
+                        <text
+                          x={point.x}
+                          y={plotBottom + 22}
+                          textAnchor="middle"
+                          fontSize="10"
+                          fontWeight="700"
+                          fill="#666"
+                        >
+                          {point.label}
+                        </text>
+                      </>
+                    )}
+                  </g>
+                );
+              })}
+
+            </svg>
+          </div>
         </div>
       </div>
     );
@@ -2823,19 +3094,22 @@ export default function PorkPOSFrontend() {
     const maxValue = Math.max(...data.map((item) => item.total), 1);
 
     return (
-      <div className="grid grid-cols-5 gap-2 sm:grid-cols-6 md:grid-cols-10">
+      <div
+        className="grid gap-2"
+        style={{ gridTemplateColumns: "repeat(auto-fit, minmax(54px, 1fr))" }}
+      >
         {data.map((item) => {
           const intensity = item.total / maxValue;
           const background = item.total === 0
             ? "#F3F4F6"
             : intensity > 0.75
-              ? "#B9151B"
+              ? "#742622"
               : intensity > 0.45
-                ? "#D71920"
+                ? "#96342F"
                 : intensity > 0.2
-                  ? "#FCA5A5"
-                  : "#FEE2E2";
-          const color = intensity > 0.45 ? "#FFFFFF" : "#7F1D1D";
+                  ? "#DCA8A4"
+                  : "#EFD4D1";
+          const color = intensity > 0.45 ? "#FFFFFF" : "#742622";
 
           return (
             <button
@@ -2844,12 +3118,12 @@ export default function PorkPOSFrontend() {
                 setSelectedOrderDate(item.key);
                 setPage("orders");
               }}
-              className="min-h-[70px] rounded-2xl p-2 text-left transition hover:-translate-y-0.5 hover:shadow-md"
+              className="flex min-h-[68px] min-w-0 flex-col items-center justify-center rounded-xl p-2 text-center transition hover:-translate-y-0.5 hover:shadow-md"
               style={{ background, color }}
               title={`${item.label}: ฿${item.total.toLocaleString()} / ${item.count} บิล`}
             >
-              <b className="block text-lg leading-none">{item.day}</b>
-              <span className="mt-3 flex items-center gap-1">
+              <b className="block text-base leading-none">{item.day}</b>
+              <span className="mt-2 flex min-h-4 items-center justify-center gap-1">
                 {item.count > 0 && <span className="h-2 w-2 rounded-full bg-current" />}
                 {item.count > 0 && <span className="text-[11px] font-black">{item.count}</span>}
               </span>
@@ -2872,16 +3146,16 @@ export default function PorkPOSFrontend() {
             <div key={item.label} className="rounded-2xl border border-[#ECECEC] p-4">
               <div className="mb-3 flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FFF3F3] text-sm font-black text-[#D71920]">{index + 1}</span>
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F8ECEB] text-sm font-black text-[#96342F]">{index + 1}</span>
                   <div>
                     <b>{item.label}</b>
                     <p className="text-xs text-[#777]">{item.count} บิล · {item.kg.toFixed(3)} กก.</p>
                   </div>
                 </div>
-                <b className="text-[#D71920]">{valuePrefix}{item.value.toLocaleString()}{valueSuffix}</b>
+                <b className="text-[#96342F]">{valuePrefix}{item.value.toLocaleString()}{valueSuffix}</b>
               </div>
               <div className="h-3 overflow-hidden rounded-full bg-[#F3F3F3]">
-                <div className="h-full rounded-full bg-[#D71920]" style={{ width: `${width}%` }} />
+                <div className="h-full rounded-full bg-[#96342F]" style={{ width: `${width}%` }} />
               </div>
             </div>
           );
@@ -2891,7 +3165,7 @@ export default function PorkPOSFrontend() {
   }
 
   function OrderCompactList({ orders: list, emptyText, tone = "red" }) {
-    const toneClass = tone === "orange" ? "text-[#F59E0B]" : tone === "red" ? "text-[#D71920]" : "text-[#D71920]";
+    const toneClass = tone === "orange" ? "text-[#F59E0B]" : tone === "red" ? "text-[#96342F]" : "text-[#96342F]";
     if (list.length === 0) return <p className="rounded-2xl border border-dashed p-6 text-center text-sm text-[#777]">{emptyText}</p>;
 
     return (

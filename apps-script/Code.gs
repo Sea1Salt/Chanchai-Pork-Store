@@ -201,7 +201,13 @@ function updateProductPrice_(payload) {
   const oldPrice = currentProduct ? Number(currentProduct.price || 0) : "";
   const newPrice = Number(payload.newPrice || 0);
 
-  upsertRow_("Products", "id", { id: payload.productId, price: newPrice });
+  upsertRow_("Products", "id", compact_({
+    id: payload.productId,
+    name: payload.name,
+    price: newPrice,
+    imageKey: payload.imageKey,
+    active: true,
+  }));
   appendObject_(getSheet_("PriceHistory"), SHEETS.PriceHistory, {
     id: Utilities.getUuid(),
     productId: payload.productId,
