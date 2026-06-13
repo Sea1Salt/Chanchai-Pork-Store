@@ -45,6 +45,50 @@ import {
 } from "@/services/googleSheetsApi";
 
 const SHEETS_CACHE_KEY = "pork-pos-google-sheets-cache-v5";
+const HERO_SLIDES = [
+  { src: "/hero-pork-belly-new.jpg", alt: "หมูสามชั้นสด", position: "center 52%" },
+  { src: "/hero-pork-loin-new.webp", alt: "สันนอกหมูสด", position: "center 50%" },
+  { src: "/hero-pork-cuts-new.jpg", alt: "เนื้อหมูตัดชิ้นสด", position: "center 48%" },
+  { src: "/hero-pork-ribs-new.jpg", alt: "ซี่โครงหมูสด", position: "center 52%" },
+];
+
+function AppShell({ header, mobileNavOpen, navItems, onNavigate, onCloseMobileNav, children }) {
+  return (
+    <main className="min-h-screen bg-[#F8F8F8] text-[#222]">
+      {header}
+
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40 md:hidden">
+          <div className="ml-auto h-full w-[82%] max-w-sm rounded-l-3xl bg-white p-5 shadow-2xl">
+            <div className="mb-5 flex items-center justify-between">
+              <p className="text-lg font-bold">เมนู</p>
+              <button onClick={onCloseMobileNav} className="rounded-full bg-gray-100 p-2">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="grid gap-3">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button key={item.id} onClick={() => onNavigate(item.id)} className="flex items-center gap-3 rounded-2xl bg-[#F7F7F7] p-4 text-left font-bold">
+                    <Icon size={20} />
+                    {item.label}
+                  </button>
+                );
+              })}
+              <button onClick={() => onNavigate("login")} className="flex items-center gap-3 rounded-2xl bg-[#F8ECEB] p-4 text-left font-bold text-[#96342F]">
+                <UserRound size={20} />
+                เปลี่ยนผู้ขาย
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="mx-auto max-w-7xl px-4 py-6 md:px-8 md:py-8">{children}</div>
+    </main>
+  );
+}
 
 export default function PorkPOSFrontend() {
   const defaultSellers = [
@@ -176,6 +220,7 @@ export default function PorkPOSFrontend() {
 
   const [sellers, setSellers] = useState(defaultSellers);
   const [page, setPage] = useState("login");
+  const [heroSlideIndex, setHeroSlideIndex] = useState(0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [selectedSeller, setSelectedSeller] = useState("S001");
   const [pin, setPin] = useState("");
@@ -226,6 +271,16 @@ export default function PorkPOSFrontend() {
     error: "",
     lastSyncedAt: "",
   });
+
+  useEffect(() => {
+    if (page !== "login") return undefined;
+
+    const intervalId = window.setInterval(() => {
+      setHeroSlideIndex((current) => (current + 1) % HERO_SLIDES.length);
+    }, 5000);
+
+    return () => window.clearInterval(intervalId);
+  }, [page, heroSlideIndex]);
 
   useEffect(() => {
     if (!sheetsEnabled || didLoadSheets.current) return;
@@ -281,7 +336,8 @@ export default function PorkPOSFrontend() {
   const visibleSellProducts = effectiveProducts.filter((product) => product.category === selectedSellCategory);
 
   const subtotal = selectedProducts.reduce((sum, product) => sum + product.amount, 0);
-  const netTotal = subtotal;
+  const netTotal = Math.floor(subtotal);
+  const roundingAmount = subtotal - netTotal;
 
   const statusStyle = {
     paid: "bg-[#ECFDF5] text-[#16A34A]",
@@ -324,7 +380,7 @@ export default function PorkPOSFrontend() {
   const filteredCustomers = customers.filter((customer) => {
     const query = customerSearch.toLowerCase();
     return (
-      customer.name.toLowerCase().includes(query) ||
+      String(customer.name || "").toLowerCase().includes(query) ||
       String(customer.address || "").toLowerCase().includes(query) ||
       String(customer.note || "").toLowerCase().includes(query)
     );
@@ -530,6 +586,8 @@ export default function PorkPOSFrontend() {
     return uniqueById(rows).map((seller) => ({
       ...seller,
       id: String(seller.id || ""),
+      name: String(seller.name || ""),
+      role: String(seller.role || "Seller"),
       todayOrders: Number(seller.todayOrders || 0),
       pin: String(seller.pin || ""),
     }));
@@ -539,6 +597,9 @@ export default function PorkPOSFrontend() {
     return uniqueById(rows).map((customer) => ({
       ...customer,
       id: String(customer.id || ""),
+      name: String(customer.name || ""),
+      address: String(customer.address || ""),
+      note: String(customer.note || ""),
       customPrices: parseCustomPrices(customer.customPrices),
     }));
   }
@@ -558,9 +619,10 @@ export default function PorkPOSFrontend() {
         : {
             ...product,
             id,
+            name: String(product.name || ""),
             price,
-            imageKey: product.imageKey || "belly",
-            category: product.category || productCategoryByName[product.name] || "primary",
+            imageKey: String(product.imageKey || "belly"),
+            category: String(product.category || productCategoryByName[product.name] || "primary"),
           };
     });
 
@@ -593,9 +655,20 @@ export default function PorkPOSFrontend() {
   function normalizeOrders(rows = []) {
     return rows.map((order) => ({
       ...order,
+      orderId: String(order.orderId || ""),
+      time: String(order.time || ""),
+      seller: String(order.seller || ""),
+      customerName: String(order.customerName || ""),
+      paymentStatus: String(order.paymentStatus || ""),
+      deliveryStatus: String(order.deliveryStatus || ""),
+      orderStatus: String(order.orderStatus || ""),
+      deliveryAddress: String(order.deliveryAddress || ""),
+      note: String(order.note || ""),
       total: Number(order.total || 0),
       items: (order.items || []).map((item) => ({
         ...item,
+        productId: String(item.productId || ""),
+        name: String(item.name || ""),
         amount: Number(item.amount || 0),
         weight: Number(item.weight || 0),
         price: Number(item.price || 0),
@@ -930,7 +1003,7 @@ export default function PorkPOSFrontend() {
 
         const nextPaymentStatus = paymentInput ? paymentInput.value : order.paymentStatus;
         const nextDeliveryStatus = deliveryInput ? deliveryInput.value : order.deliveryStatus;
-        const nextTotal = nextItems.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+        const nextTotal = Math.floor(nextItems.reduce((sum, item) => sum + Number(item.amount || 0), 0));
 
         return {
           ...order,
@@ -1396,10 +1469,16 @@ export default function PorkPOSFrontend() {
             <span>รวมเป็นเงิน</span>
             <b>{subtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
           </div>
+          {roundingAmount > 0 && (
+            <div className="receipt-summary-row">
+              <span>ปัดเศษลง</span>
+              <b>-{roundingAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
+            </div>
+          )}
         </div>
 
         <div className="receipt-grand-total">
-          <span>รวมเป็นเงินทั้งสิ้น</span>
+          <span>รวมเป็นเงินทั้งสิ้น (ปัดเศษลงแล้ว)</span>
           <b>{netTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
         </div>
 
@@ -1563,52 +1642,36 @@ export default function PorkPOSFrontend() {
     );
   }
 
-  function AppShell({ children }) {
-    return (
-      <main className="min-h-screen bg-[#F8F8F8] text-[#222]">
-        <AppHeader />
-
-        {mobileNavOpen && (
-          <div className="fixed inset-0 z-50 bg-black/40 md:hidden">
-            <div className="ml-auto h-full w-[82%] max-w-sm rounded-l-3xl bg-white p-5 shadow-2xl">
-              <div className="mb-5 flex items-center justify-between">
-                <p className="text-lg font-bold">เมนู</p>
-                <button onClick={() => setMobileNavOpen(false)} className="rounded-full bg-gray-100 p-2">
-                  <X size={20} />
-                </button>
-              </div>
-              <div className="grid gap-3">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button key={item.id} onClick={() => { setPage(item.id); setMobileNavOpen(false); }} className="flex items-center gap-3 rounded-2xl bg-[#F7F7F7] p-4 text-left font-bold">
-                      <Icon size={20} />
-                      {item.label}
-                    </button>
-                  );
-                })}
-                <button onClick={() => { setPage("login"); setMobileNavOpen(false); }} className="flex items-center gap-3 rounded-2xl bg-[#F8ECEB] p-4 text-left font-bold text-[#96342F]">
-                  <UserRound size={20} />
-                  เปลี่ยนผู้ขาย
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <div className="mx-auto max-w-7xl px-4 py-6 md:px-8 md:py-8">{children}</div>
-      </main>
-    );
-  }
+  const appShellProps = {
+    header: AppHeader(),
+    mobileNavOpen,
+    navItems,
+    onNavigate: (nextPage) => {
+      setPage(nextPage);
+      setMobileNavOpen(false);
+    },
+    onCloseMobileNav: () => setMobileNavOpen(false),
+  };
 
   if (page === "login") {
     return (
       <main className="min-h-screen bg-white text-[#222]">
         <AppHeader />
         <section className="relative h-[520px] overflow-hidden rounded-b-[2rem]">
-          <MeatImage type="belly" label="fresh pork hero" />
-          <div className="absolute inset-0 bg-black/50" />
-          <div className="absolute inset-0 mx-auto flex max-w-7xl items-center px-4 md:px-8">
+          {HERO_SLIDES.map((slide, index) => (
+            <img
+              key={slide.src}
+              src={slide.src}
+              alt={slide.alt}
+              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${
+                index === heroSlideIndex ? "opacity-100" : "opacity-0"
+              }`}
+              style={{ objectPosition: slide.position }}
+            />
+          ))}
+          <div className="absolute inset-0 bg-[#96342F]/70" />
+          <div className="absolute inset-0 bg-gradient-to-r from-black/55 via-black/25 to-black/10" />
+          <div className="absolute inset-0 z-10 mx-auto flex max-w-7xl items-center px-4 md:px-8">
             <div className="max-w-2xl text-white">
               <img
                 src="/chanchai-pork-logo.png"
@@ -1619,6 +1682,20 @@ export default function PorkPOSFrontend() {
               <h2 className="text-5xl font-black leading-tight md:text-7xl">ร้านหมูชาญชัย</h2>
               <p className="mt-5 max-w-xl text-lg leading-8 text-white/85">ระบบขายหมูหน้าร้าน กรอกจำนวนเงินแล้วคำนวณกิโลอัตโนมัติ พร้อมติดตามบิล จ่ายเงิน และจัดส่ง</p>
             </div>
+          </div>
+          <div className="absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2">
+            {HERO_SLIDES.map((slide, index) => (
+              <button
+                key={slide.src}
+                type="button"
+                onClick={() => setHeroSlideIndex(index)}
+                className={`h-2.5 rounded-full border border-white/80 transition-all ${
+                  index === heroSlideIndex ? "w-8 bg-white" : "w-2.5 bg-white/35 hover:bg-white/70"
+                }`}
+                aria-label={`แสดงภาพที่ ${index + 1}`}
+                aria-current={index === heroSlideIndex ? "true" : undefined}
+              />
+            ))}
           </div>
         </section>
 
@@ -1872,7 +1949,7 @@ export default function PorkPOSFrontend() {
 
   if (page === "sell") {
     return (
-      <AppShell>
+      <AppShell {...appShellProps}>
         <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <PageTitle title="เลือกสินค้า / เปิดบิล" subtitle={`ผู้ขาย: ${activeSeller.name} · ลูกค้า: ${activeCustomer.name}`} compact />
           <div className="rounded-2xl bg-white px-4 py-2 text-sm font-bold text-[#777] shadow-sm"><Scale size={16} className="mr-2 inline" />กรอกให้เสร็จ แล้วกดบันทึกรายการ</div>
@@ -2152,13 +2229,13 @@ export default function PorkPOSFrontend() {
                   onClick={() => setSelectedSellCategory(category.id)}
                   className={`flex min-h-[82px] flex-col justify-between rounded-2xl border p-3 text-left transition ${
                     active
-                      ? "border-[#96342F] bg-[#F8ECEB] text-[#742622] shadow-sm"
-                      : "border-[#E5E5E5] bg-white text-[#555] hover:border-[#C98984] hover:bg-[#FCF8F7]"
+                      ? "border-[#96342F] bg-[#F8ECEB] text-[#96342F] shadow-sm"
+                      : "border-[#E5E5E5] bg-white text-[#96342F] hover:border-[#96342F] hover:bg-[#FCF8F7]"
                   }`}
                 >
-                  <span className="text-sm font-black leading-tight">{category.label}</span>
+                  <span className="text-base font-black leading-tight">{category.label}</span>
                   <span className="mt-2 flex items-center justify-between gap-2 text-xs font-bold">
-                    <span>{products.filter((product) => product.category === category.id).length} รายการ</span>
+                    <span className="text-[#777]">{products.filter((product) => product.category === category.id).length} รายการ</span>
                     {selectedCount > 0 && (
                       <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-[#96342F] px-1.5 text-white">
                         {selectedCount}
@@ -2204,7 +2281,64 @@ export default function PorkPOSFrontend() {
             })}
           </section>
 
-          <aside className="hidden lg:sticky lg:top-24 lg:block lg:self-start"><Card className="rounded-3xl border bg-white shadow-lg"><CardContent className="p-5"><div className="mb-5 flex items-center justify-between"><div><h3 className="text-2xl font-black uppercase">Order Summary</h3><p className="text-sm text-[#777]">{activeCustomer.name}</p></div><ReceiptText style={{ color: appTheme.primary }} size={30} /></div><div className="space-y-3">{selectedProducts.length === 0 ? <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-[#777]">ยังไม่มีรายการสินค้า</div> : selectedProducts.map((product) => <div key={product.id} className="rounded-2xl border border-[#ECECEC] p-4"><div className="flex justify-between gap-3"><div><p className="font-black">{product.name}</p><p className="text-sm text-[#777]">{product.weight.toFixed(3)} กก. x {product.price}</p></div><div className="text-right"><p className="font-black">฿{product.amount.toLocaleString()}</p><button onClick={() => setOrderItems((current) => ({ ...current, [product.id]: "" }))} className="mt-2 text-xs font-bold text-[#B94A43]"><Trash2 size={13} className="mr-1 inline" />ลบ</button></div></div></div>)}</div><div className="mt-5 rounded-2xl bg-[#F7F7F7] p-4"><div className="flex justify-between text-sm"><span className="text-[#777]">รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div><div className="mt-3 border-t pt-3"><div className="flex items-end justify-between"><b>รวมสุทธิ</b><b className="text-3xl" style={{ color: appTheme.primary }}>฿{netTotal.toLocaleString()}</b></div></div></div><Button onClick={() => setPage("checkout")} disabled={selectedProducts.length === 0} className="mt-5 h-12 w-full rounded-2xl text-base font-black uppercase text-white disabled:opacity-50" style={{ backgroundColor: appTheme.primary }}>ไปหน้าสรุปบิล</Button><p className="mt-4 text-center text-xs text-[#777]"><Calculator size={14} className="mr-1 inline" />น้ำหนักแสดง 3 ตำแหน่ง ยอดเงินเป็นตัวตั้ง</p></CardContent></Card></aside>
+          <aside className="hidden lg:sticky lg:top-24 lg:block lg:self-start">
+            <Card className="rounded-3xl border bg-white shadow-lg">
+              <CardContent className="p-5">
+                <div className="mb-5 flex items-center justify-between">
+                  <div>
+                    <h3 className="text-2xl font-black uppercase">Order Summary</h3>
+                    <p className="text-sm text-[#777]">{activeCustomer.name}</p>
+                  </div>
+                  <ReceiptText style={{ color: appTheme.primary }} size={30} />
+                </div>
+                <div className="space-y-3">
+                  {selectedProducts.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed p-6 text-center text-sm text-[#777]">ยังไม่มีรายการสินค้า</div>
+                  ) : (
+                    selectedProducts.map((product) => (
+                      <div key={product.id} className="rounded-2xl border border-[#ECECEC] p-4">
+                        <div className="flex justify-between gap-3">
+                          <div>
+                            <p className="font-black">{product.name}</p>
+                            <p className="text-sm text-[#777]">{product.weight.toFixed(3)} กก. x {product.price}</p>
+                          </div>
+                          <div className="text-right">
+                            <p className="font-black">฿{product.amount.toLocaleString()}</p>
+                            <button onClick={() => setOrderItems((current) => ({ ...current, [product.id]: "" }))} className="mt-2 text-xs font-bold text-[#B94A43]">
+                              <Trash2 size={13} className="mr-1 inline" />ลบ
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <div className="mt-5 rounded-2xl bg-[#F7F7F7] p-4">
+                  <div className="flex justify-between text-sm">
+                    <span className="text-[#777]">รวมสินค้าก่อนปัดเศษ</span>
+                    <b>฿{subtotal.toLocaleString()}</b>
+                  </div>
+                  {roundingAmount > 0 && (
+                    <div className="mt-2 flex justify-between text-sm text-[#96342F]">
+                      <span>ปัดเศษลง</span>
+                      <b>-฿{roundingAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })}</b>
+                    </div>
+                  )}
+                  <div className="mt-3 border-t pt-3">
+                    <div className="flex items-end justify-between">
+                      <div>
+                        <b>รวมสุทธิ</b>
+                        <p className="text-xs text-[#777]">ปัดจุดทศนิยมลงแล้ว</p>
+                      </div>
+                      <b className="text-3xl" style={{ color: appTheme.primary }}>฿{netTotal.toLocaleString()}</b>
+                    </div>
+                  </div>
+                </div>
+                <Button onClick={() => setPage("checkout")} disabled={selectedProducts.length === 0} className="mt-5 h-12 w-full rounded-2xl text-base font-black uppercase text-white disabled:opacity-50" style={{ backgroundColor: appTheme.primary }}>ไปหน้าสรุปบิล</Button>
+                <p className="mt-4 text-center text-xs text-[#777]"><Calculator size={14} className="mr-1 inline" />น้ำหนักแสดง 3 ตำแหน่ง ยอดสุทธิปัดเศษลง</p>
+              </CardContent>
+            </Card>
+          </aside>
         </div>
 
         <div className="fixed inset-x-0 bottom-0 z-50 border-t border-[#ECECEC] bg-white/95 px-3 py-3 shadow-[0_-12px_30px_rgba(0,0,0,0.12)] backdrop-blur lg:hidden">
@@ -2217,7 +2351,10 @@ export default function PorkPOSFrontend() {
               </div>
               <div className="mt-1 flex items-end justify-between gap-3">
                 <span className="text-sm font-bold text-[#555]">{activeCustomer.name}</span>
-                <b className="shrink-0 text-2xl leading-none" style={{ color: appTheme.primary }}>฿{netTotal.toLocaleString()}</b>
+                <div className="shrink-0 text-right">
+                  <b className="block text-2xl leading-none" style={{ color: appTheme.primary }}>฿{netTotal.toLocaleString()}</b>
+                  <span className="mt-1 block text-[10px] font-bold text-[#777]">ปัดเศษลงแล้ว</span>
+                </div>
               </div>
             </div>
             <Button
@@ -2237,7 +2374,7 @@ export default function PorkPOSFrontend() {
   if (page === "checkout") {
     const orderId = `ORD-20260515-${String(orders.length + 1).padStart(3, "0")}`;
     return (
-      <AppShell>
+      <AppShell {...appShellProps}>
         <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between"><PageTitle title="สรุปบิล / Checkout" subtitle="ตรวจรายการ เลือกสถานะ แล้วบันทึกบิล" compact /><div className="rounded-2xl bg-white px-4 py-2 text-sm font-bold text-[#777] shadow-sm">เลขที่บิล: <span className="text-[#222]">{orderId}</span></div></div>
         <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
           <section className="space-y-6">
@@ -2304,7 +2441,52 @@ export default function PorkPOSFrontend() {
           <div ref={receiptRef} className="receipt-print-surface" aria-hidden="true">
             <PrintableReceipt orderId={orderId} />
           </div>
-          <aside className="lg:sticky lg:top-24 lg:self-start"><Card className="overflow-hidden rounded-3xl border bg-white shadow-lg"><div className="bg-[#96342F] p-6 text-white"><p className="text-sm text-white/75">ยอดรวมสุทธิ</p><p className="mt-2 text-5xl font-black">฿{netTotal.toLocaleString()}</p><p className="mt-3 text-sm text-white/80">{orderId}</p></div><CardContent className="p-6"><div className="rounded-2xl bg-[#F7F7F7] p-4"><div className="flex justify-between text-sm"><span className="text-[#777]">รวมสินค้า</span><b>฿{subtotal.toLocaleString()}</b></div><div className="mt-3 flex justify-between border-t pt-3"><b>รวมสุทธิ</b><b className="text-[#96342F]">฿{netTotal.toLocaleString()}</b></div></div><div className="mt-5 grid gap-3"><div className="rounded-2xl border p-4"><p className="text-sm text-[#777]">สถานะชำระเงิน</p><div className="mt-2"><StatusBadge value={paymentStatus} /></div></div><div className="rounded-2xl border p-4"><p className="text-sm text-[#777]">สถานะจัดส่ง</p><div className="mt-2"><StatusBadge value={deliveryStatus} /></div></div></div><Button onClick={saveOrder} className="mt-5 h-12 w-full rounded-2xl bg-[#96342F] text-base font-black uppercase hover:bg-[#742622]">บันทึกบิล</Button><div className="mt-3 grid grid-cols-2 gap-3"><Button onClick={() => exportReceiptPdf(orderId)} disabled={receiptBusy || selectedProducts.length === 0} variant="outline" className="h-12 rounded-2xl font-bold disabled:opacity-50"><FileText size={17} className="mr-2" />{receiptBusy ? "กำลังทำ PDF" : "ออก PDF"}</Button><Button onClick={printReceipt} disabled={selectedProducts.length === 0} variant="outline" className="h-12 rounded-2xl font-bold disabled:opacity-50"><Printer size={17} className="mr-2" />พิมพ์</Button></div><p className="mt-4 rounded-2xl bg-[#F7F7F7] p-4 text-xs leading-6 text-[#777]">PDF/Print ใช้ข้อมูลบิลปัจจุบัน ส่วนปุ่มบันทึกบิลจะส่งข้อมูลไป Google Sheets เมื่อเชื่อมต่ออยู่</p></CardContent></Card></aside>
+          <aside className="lg:sticky lg:top-24 lg:self-start">
+            <Card className="overflow-hidden rounded-3xl border bg-white shadow-lg">
+              <div className="bg-[#96342F] p-6 text-white">
+                <p className="text-sm text-white/75">ยอดรวมสุทธิ (ปัดเศษลงแล้ว)</p>
+                <p className="mt-2 text-5xl font-black">฿{netTotal.toLocaleString()}</p>
+                <p className="mt-3 text-sm text-white/80">{orderId}</p>
+              </div>
+              <CardContent className="p-6">
+                <div className="rounded-2xl bg-[#F7F7F7] p-4">
+                  <div className="flex justify-between text-sm">
+                    <span className="text-[#777]">รวมสินค้าก่อนปัดเศษ</span>
+                    <b>฿{subtotal.toLocaleString()}</b>
+                  </div>
+                  {roundingAmount > 0 && (
+                    <div className="mt-2 flex justify-between text-sm text-[#96342F]">
+                      <span>ปัดเศษลง</span>
+                      <b>-฿{roundingAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })}</b>
+                    </div>
+                  )}
+                  <div className="mt-3 flex justify-between border-t pt-3">
+                    <div>
+                      <b>รวมสุทธิ</b>
+                      <p className="text-xs text-[#777]">บันทึกยอดนี้ลงบิล</p>
+                    </div>
+                    <b className="text-[#96342F]">฿{netTotal.toLocaleString()}</b>
+                  </div>
+                </div>
+                <div className="mt-5 grid gap-3">
+                  <div className="rounded-2xl border p-4">
+                    <p className="text-sm text-[#777]">สถานะชำระเงิน</p>
+                    <div className="mt-2"><StatusBadge value={paymentStatus} /></div>
+                  </div>
+                  <div className="rounded-2xl border p-4">
+                    <p className="text-sm text-[#777]">สถานะจัดส่ง</p>
+                    <div className="mt-2"><StatusBadge value={deliveryStatus} /></div>
+                  </div>
+                </div>
+                <Button onClick={saveOrder} className="mt-5 h-12 w-full rounded-2xl bg-[#96342F] text-base font-black uppercase hover:bg-[#742622]">บันทึกบิล</Button>
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  <Button onClick={() => exportReceiptPdf(orderId)} disabled={receiptBusy || selectedProducts.length === 0} variant="outline" className="h-12 rounded-2xl font-bold disabled:opacity-50"><FileText size={17} className="mr-2" />{receiptBusy ? "กำลังทำ PDF" : "ออก PDF"}</Button>
+                  <Button onClick={printReceipt} disabled={selectedProducts.length === 0} variant="outline" className="h-12 rounded-2xl font-bold disabled:opacity-50"><Printer size={17} className="mr-2" />พิมพ์</Button>
+                </div>
+                <p className="mt-4 rounded-2xl bg-[#F7F7F7] p-4 text-xs leading-6 text-[#777]">PDF/Print และ Google Sheets จะใช้ยอดสุทธิหลังปัดจุดทศนิยมลง</p>
+              </CardContent>
+            </Card>
+          </aside>
         </div>
       </AppShell>
     );
@@ -2315,7 +2497,7 @@ export default function PorkPOSFrontend() {
     const weekDays = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
 
     return (
-      <AppShell>
+      <AppShell {...appShellProps}>
         <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <PageTitle title="รายการติดตามบิล" subtitle={`ดูรายการของ ${formatThaiDate(selectedOrderDate)}`} compact />
           <Button onClick={goToFreshSale} variant="outline" className="h-12 rounded-2xl border-[#96342F] px-5 font-black text-[#96342F] hover:bg-[#F8ECEB]">
@@ -2459,7 +2641,9 @@ export default function PorkPOSFrontend() {
           if (!viewingOrder) return null;
 
           const modalItems = viewingOrder.items || [];
-          const modalTotal = modalItems.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+          const modalSubtotal = modalItems.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+          const modalTotal = Math.floor(modalSubtotal);
+          const modalRoundingAmount = modalSubtotal - modalTotal;
 
           return (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 py-6">
@@ -2562,7 +2746,12 @@ export default function PorkPOSFrontend() {
                         <div className="rounded-2xl bg-white p-4">
                           <p className="text-sm text-[#777]">ยอดรวมจากรายการปัจจุบัน</p>
                           <p className="mt-1 text-2xl font-black">฿{modalTotal.toLocaleString()}</p>
-                          <p className="mt-1 text-xs text-[#777]">หลังแก้ยอดสินค้า กดบันทึกเพื่อคำนวณใหม่</p>
+                          {modalRoundingAmount > 0 && (
+                            <p className="mt-1 text-xs font-bold text-[#96342F]">
+                              ปัดเศษลง -฿{modalRoundingAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                            </p>
+                          )}
+                          <p className="mt-1 text-xs text-[#777]">ยอดที่บันทึกจะปัดจุดทศนิยมลง</p>
                         </div>
                         <div className="flex flex-wrap gap-2"><StatusBadge value={viewingOrder.paymentStatus} /><StatusBadge value={viewingOrder.deliveryStatus} /></div>
                       </div>
@@ -2593,7 +2782,7 @@ export default function PorkPOSFrontend() {
       : [];
 
     return (
-      <AppShell>
+      <AppShell {...appShellProps}>
         <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <PageTitle
             title={activePriceCategory ? activePriceCategory.label : "ตั้งราคาหมูประจำสัปดาห์"}
@@ -2739,7 +2928,7 @@ export default function PorkPOSFrontend() {
 
   if (page === "dashboard") {
     return (
-      <AppShell>
+      <AppShell {...appShellProps}>
         <PageTitle title="Dashboard" subtitle="สรุปยอดขาย ลูกค้า สินค้า เงินค้าง งานส่ง น้ำหนัก และผลกระทบราคา" />
 
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
