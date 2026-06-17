@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   Store,
   UserRound,
@@ -175,49 +176,6 @@ export default function PorkPOSFrontend() {
     return record;
   }, {});
 
-  const starterOrders = [
-    {
-      orderId: "ORD-20260515-001",
-      time: "09:30",
-      seller: "พี่ A",
-      customerName: "คุณแดง",
-      total: 475,
-      paymentStatus: "unpaid",
-      deliveryStatus: "delivered",
-      orderStatus: "active",
-      items: [
-        { productId: "P001", name: "หมูสามชั้น", amount: 300, weight: 1.667, price: 180 },
-        { productId: "P003", name: "หมูบด", amount: 175, weight: 1.167, price: 150 },
-      ],
-    },
-    {
-      orderId: "ORD-20260515-002",
-      time: "10:10",
-      seller: "พี่ B",
-      customerName: "คุณบอย",
-      total: 350,
-      paymentStatus: "paid",
-      deliveryStatus: "pending",
-      orderStatus: "active",
-      items: [
-        { productId: "P002", name: "สันคอ", amount: 350, weight: 2.121, price: 165 },
-      ],
-    },
-    {
-      orderId: "ORD-20260515-003",
-      time: "10:35",
-      seller: "พี่ A",
-      customerName: "ร้านป้าอร",
-      total: 220,
-      paymentStatus: "paid",
-      deliveryStatus: "pickup",
-      orderStatus: "completed",
-      items: [
-        { productId: "P004", name: "ซี่โครง", amount: 220, weight: 1.571, price: 140 },
-      ],
-    },
-  ];
-
   const [sellers, setSellers] = useState(defaultSellers);
   const [page, setPage] = useState("login");
   const [heroSlideIndex, setHeroSlideIndex] = useState(0);
@@ -264,6 +222,7 @@ export default function PorkPOSFrontend() {
   const sheetsEnabled = isGoogleSheetsConfigured();
   const didLoadSheets = useRef(false);
   const receiptRef = useRef(null);
+  const [receiptSnapshot, setReceiptSnapshot] = useState(null);
   const [receiptBusy, setReceiptBusy] = useState(false);
   const [syncStatus, setSyncStatus] = useState({
     enabled: sheetsEnabled,
@@ -697,6 +656,28 @@ export default function PorkPOSFrontend() {
     if (idDate) return `${idDate[1]}-${idDate[2]}-${idDate[3]}`;
 
     return formatDateKey(new Date());
+  }
+
+  function formatOrderDatePart(dateInput = new Date()) {
+    return formatDateKey(dateInput).replace(/-/g, "");
+  }
+
+  function getNextOrderId(dateInput = new Date()) {
+    const orderDateKey = formatDateKey(dateInput);
+    const orderDatePart = formatOrderDatePart(dateInput);
+    const orderPrefix = `ORD-${orderDatePart}-`;
+
+    const todayOrders = orders.filter((order) => getOrderDateKey(order) === orderDateKey);
+    const maxRunningNumber = orders.reduce((max, order) => {
+      const orderId = String(order.orderId || "");
+      if (!orderId.startsWith(orderPrefix)) return max;
+
+      const runningNumber = Number(orderId.slice(orderPrefix.length));
+      return Number.isFinite(runningNumber) ? Math.max(max, runningNumber) : max;
+    }, 0);
+
+    const nextRunningNumber = Math.max(maxRunningNumber, todayOrders.length) + 1;
+    return `${orderPrefix}${String(nextRunningNumber).padStart(3, "0")}`;
   }
 
   function formatThaiDate(dateKey) {
@@ -1224,10 +1205,12 @@ export default function PorkPOSFrontend() {
 
   function saveOrder() {
     const { deliveryAddress: finalDeliveryAddress, note: finalOrderNote } = syncCheckoutMemoFromInputs();
-    const now = new Date().toISOString();
+    const nowDate = new Date();
+    const now = nowDate.toISOString();
+    const nextOrderId = getNextOrderId(nowDate);
 
     const newOrder = {
-      orderId: `ORD-20260515-${String(orders.length + 1).padStart(3, "0")}`,
+      orderId: nextOrderId,
       time: "ตอนนี้",
       seller: activeSeller.name,
       customerName: activeCustomer.name,
@@ -1282,16 +1265,96 @@ export default function PorkPOSFrontend() {
     return memo;
   }
 
-  function printReceipt() {
-    syncCheckoutMemoFromInputs();
+  function formatReceiptDate(value) {
+    const date = value ? new Date(value) : new Date();
+    const safeDate = Number.isNaN(date.getTime()) ? new Date() : date;
+    return safeDate.toLocaleDateString("th-TH", {
+      day: "numeric",
+      month: "numeric",
+      year: "numeric",
+    });
+  }
+
+  function getReceiptTotals(items, savedTotal) {
+    const subtotalValue = items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    const totalValue = savedTotal === undefined || savedTotal === null || savedTotal === "" ? Math.floor(subtotalValue) : Number(savedTotal || 0);
+    return {
+      subtotal: subtotalValue,
+      total: totalValue,
+      roundingAmount: Math.max(0, subtotalValue - totalValue),
+    };
+  }
+
+  function buildCheckoutReceipt(orderId, memo = { deliveryAddress, note: orderNote }) {
+    const items = selectedProducts.map((product) => ({
+      productId: product.id,
+      name: product.name,
+      amount: product.amount,
+      weight: product.weight,
+      price: product.price,
+    }));
+    const totals = getReceiptTotals(items, netTotal);
+
+    return {
+      orderId,
+      customerName: activeCustomer.name,
+      deliveryAddress: activeCustomer.address || memo.deliveryAddress || "-",
+      seller: activeSeller.name,
+      date: formatReceiptDate(),
+      paymentStatus,
+      deliveryStatus,
+      note: memo.note,
+      items,
+      ...totals,
+    };
+  }
+
+  function buildSavedOrderReceipt(order) {
+    const items = (order.items || []).map((item) => ({
+      productId: item.productId,
+      name: item.name,
+      amount: Number(item.amount || 0),
+      weight: Number(item.weight || 0),
+      price: Number(item.price || 0),
+    }));
+    const totals = getReceiptTotals(items, order.total);
+
+    return {
+      orderId: order.orderId,
+      customerName: order.customerName || "-",
+      deliveryAddress: order.deliveryAddress || "-",
+      seller: order.seller || "-",
+      date: formatReceiptDate(order.createdAt || order.updatedAt),
+      paymentStatus: order.paymentStatus,
+      deliveryStatus: order.deliveryStatus,
+      note: order.note || "",
+      items,
+      ...totals,
+    };
+  }
+
+  function showReceiptSnapshot(receipt) {
+    flushSync(() => setReceiptSnapshot(receipt));
+  }
+
+  function printReceipt(orderId) {
+    const memo = syncCheckoutMemoFromInputs();
+    showReceiptSnapshot(buildCheckoutReceipt(orderId, memo));
     window.setTimeout(() => window.print(), 0);
   }
 
-  async function exportReceiptPdf(orderId) {
+  function printSavedReceipt(order) {
+    showReceiptSnapshot(buildSavedOrderReceipt(order));
+    window.setTimeout(() => window.print(), 0);
+  }
+
+  async function exportReceiptPdfFromSnapshot(receipt) {
+    showReceiptSnapshot(receipt);
+    await new Promise((resolve) => window.setTimeout(resolve, 50));
+
     const receiptElement = receiptRef.current;
     if (!receiptElement || receiptBusy) return;
 
-    syncCheckoutMemoFromInputs();
     setReceiptBusy(true);
 
     try {
@@ -1317,10 +1380,19 @@ export default function PorkPOSFrontend() {
       const pageHeight = pdf.internal.pageSize.getHeight();
       pdf.addImage(imageData, "PNG", 0, 0, pageWidth, pageHeight);
 
-      pdf.save(`${orderId}.pdf`);
+      pdf.save(`${receipt.orderId}.pdf`);
     } finally {
       setReceiptBusy(false);
     }
+  }
+
+  async function exportReceiptPdf(orderId) {
+    const memo = syncCheckoutMemoFromInputs();
+    await exportReceiptPdfFromSnapshot(buildCheckoutReceipt(orderId, memo));
+  }
+
+  async function exportSavedReceiptPdf(order) {
+    await exportReceiptPdfFromSnapshot(buildSavedOrderReceipt(order));
   }
 
   function updateProductPrice(productId) {
@@ -1397,14 +1469,8 @@ export default function PorkPOSFrontend() {
     setDraftPrices(nextDraftPrices);
   }
 
-  function PrintableReceipt({ orderId }) {
-    const receiptCustomerName = activeCustomer.name;
-    const receiptAddress = activeCustomer.address || deliveryAddress || "-";
-    const receiptDate = new Date().toLocaleDateString("th-TH", {
-      day: "numeric",
-      month: "numeric",
-      year: "numeric",
-    });
+  function PrintableReceipt({ receipt }) {
+    if (!receipt) return null;
 
     return (
       <div className="receipt-paper">
@@ -1415,16 +1481,16 @@ export default function PorkPOSFrontend() {
             <h2>ข้อมูลลูกค้า</h2>
             <div className="receipt-field-grid">
               <span>ชื่อลูกค้า</span>
-              <b>{receiptCustomerName}</b>
+              <b>{receipt.customerName}</b>
               <span>ที่อยู่</span>
-              <b>{receiptAddress}</b>
+              <b>{receipt.deliveryAddress || "-"}</b>
             </div>
           </div>
 
           <div className="receipt-document-info">
             <div>
               <span>เลขที่ใบเสร็จรับเงิน</span>
-              <b>{orderId}</b>
+              <b>{receipt.orderId}</b>
             </div>
             <div>
               <span>เลขที่อ้างอิง</span>
@@ -1432,11 +1498,11 @@ export default function PorkPOSFrontend() {
             </div>
             <div>
               <span>วันที่ชำระเงิน</span>
-              <b>{receiptDate}</b>
+              <b>{receipt.date}</b>
             </div>
             <div>
               <span>ผู้ขาย</span>
-              <b>{activeSeller.name}</b>
+              <b>{receipt.seller}</b>
             </div>
           </div>
         </div>
@@ -1452,13 +1518,13 @@ export default function PorkPOSFrontend() {
             </tr>
           </thead>
           <tbody>
-            {selectedProducts.map((product, index) => (
-              <tr key={product.id}>
+            {receipt.items.map((product, index) => (
+              <tr key={`${product.productId || product.name}-${index}`}>
                 <td>{index + 1}</td>
                 <td>{product.name}</td>
-                <td>{product.weight.toFixed(3)} กก.</td>
-                <td>{product.price.toLocaleString()} บาท/กก.</td>
-                <td>{product.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                <td>{Number(product.weight || 0).toFixed(3)} กก.</td>
+                <td>{Number(product.price || 0).toLocaleString()} บาท/กก.</td>
+                <td>{Number(product.amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
               </tr>
             ))}
           </tbody>
@@ -1467,27 +1533,37 @@ export default function PorkPOSFrontend() {
         <div className="receipt-summary-panel">
           <div className="receipt-summary-row">
             <span>รวมเป็นเงิน</span>
-            <b>{subtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
+            <b>{receipt.subtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
           </div>
-          {roundingAmount > 0 && (
+          {receipt.roundingAmount > 0 && (
             <div className="receipt-summary-row">
               <span>ปัดเศษลง</span>
-              <b>-{roundingAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
+              <b>-{receipt.roundingAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
             </div>
           )}
         </div>
 
         <div className="receipt-grand-total">
           <span>รวมเป็นเงินทั้งสิ้น (ปัดเศษลงแล้ว)</span>
-          <b>{netTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
+          <b>{receipt.total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
         </div>
 
         <div className="receipt-status-note">
-          <span>สถานะชำระเงิน: {statusLabel[paymentStatus] || paymentStatus}</span>
-          <span>สถานะจัดส่ง: {statusLabel[deliveryStatus] || deliveryStatus}</span>
+          <span>สถานะชำระเงิน: {statusLabel[receipt.paymentStatus] || receipt.paymentStatus}</span>
+          <span>สถานะจัดส่ง: {statusLabel[receipt.deliveryStatus] || receipt.deliveryStatus}</span>
         </div>
 
-        {orderNote && <p className="receipt-bottom-note">หมายเหตุ: {orderNote}</p>}
+        {receipt.note && <p className="receipt-bottom-note">หมายเหตุ: {receipt.note}</p>}
+      </div>
+    );
+  }
+
+  function ReceiptSurface({ receipt }) {
+    if (!receipt) return null;
+
+    return (
+      <div ref={receiptRef} className="receipt-print-surface" aria-hidden="true">
+        <PrintableReceipt receipt={receipt} />
       </div>
     );
   }
@@ -2372,7 +2448,7 @@ export default function PorkPOSFrontend() {
   }
 
   if (page === "checkout") {
-    const orderId = `ORD-20260515-${String(orders.length + 1).padStart(3, "0")}`;
+    const orderId = getNextOrderId();
     return (
       <AppShell {...appShellProps}>
         <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between"><PageTitle title="สรุปบิล / Checkout" subtitle="ตรวจรายการ เลือกสถานะ แล้วบันทึกบิล" compact /><div className="rounded-2xl bg-white px-4 py-2 text-sm font-bold text-[#777] shadow-sm">เลขที่บิล: <span className="text-[#222]">{orderId}</span></div></div>
@@ -2438,9 +2514,7 @@ export default function PorkPOSFrontend() {
               </div>
             </CardBlock>
           </section>
-          <div ref={receiptRef} className="receipt-print-surface" aria-hidden="true">
-            <PrintableReceipt orderId={orderId} />
-          </div>
+          <ReceiptSurface receipt={receiptSnapshot || buildCheckoutReceipt(orderId)} />
           <aside className="lg:sticky lg:top-24 lg:self-start">
             <Card className="overflow-hidden rounded-3xl border bg-white shadow-lg">
               <div className="bg-[#96342F] p-6 text-white">
@@ -2481,7 +2555,7 @@ export default function PorkPOSFrontend() {
                 <Button onClick={saveOrder} className="mt-5 h-12 w-full rounded-2xl bg-[#96342F] text-base font-black uppercase hover:bg-[#742622]">บันทึกบิล</Button>
                 <div className="mt-3 grid grid-cols-2 gap-3">
                   <Button onClick={() => exportReceiptPdf(orderId)} disabled={receiptBusy || selectedProducts.length === 0} variant="outline" className="h-12 rounded-2xl font-bold disabled:opacity-50"><FileText size={17} className="mr-2" />{receiptBusy ? "กำลังทำ PDF" : "ออก PDF"}</Button>
-                  <Button onClick={printReceipt} disabled={selectedProducts.length === 0} variant="outline" className="h-12 rounded-2xl font-bold disabled:opacity-50"><Printer size={17} className="mr-2" />พิมพ์</Button>
+                  <Button onClick={() => printReceipt(orderId)} disabled={selectedProducts.length === 0} variant="outline" className="h-12 rounded-2xl font-bold disabled:opacity-50"><Printer size={17} className="mr-2" />พิมพ์</Button>
                 </div>
                 <p className="mt-4 rounded-2xl bg-[#F7F7F7] p-4 text-xs leading-6 text-[#777]">PDF/Print และ Google Sheets จะใช้ยอดสุทธิหลังปัดจุดทศนิยมลง</p>
               </CardContent>
@@ -2505,6 +2579,7 @@ export default function PorkPOSFrontend() {
             กลับไปเลือกรายการ
           </Button>
         </div>
+        <ReceiptSurface receipt={receiptSnapshot} />
 
         <div className="grid gap-6 xl:grid-cols-[420px_1fr]">
           <Card className="rounded-3xl border bg-white shadow-sm">
@@ -2622,11 +2697,16 @@ export default function PorkPOSFrontend() {
                         </div>
                       </div>
                       <div className="mb-4 flex flex-wrap gap-2"><StatusBadge value={order.paymentStatus} /><StatusBadge value={order.deliveryStatus} /></div>
-                      <div className="flex flex-wrap gap-2">
-                        {order.paymentStatus === "unpaid" && <Button onClick={() => markPaid(order.orderId)} className="rounded-2xl bg-[#22C55E] font-bold hover:bg-[#16A34A]"><CheckCircle2 size={17} className="mr-2" />ติ๊กจ่ายแล้ว</Button>}
-                        {order.deliveryStatus === "pending" && <Button onClick={() => markDelivered(order.orderId)} className="rounded-2xl bg-[#F59E0B] font-bold hover:bg-[#D97706]"><Truck size={17} className="mr-2" />ติ๊กส่งแล้ว</Button>}
-                        <Button onClick={() => openSavedOrder(order.orderId)} variant="outline" className="rounded-2xl font-bold"><FileText size={17} className="mr-2" />ดูบิล</Button>
-                        <Button variant="outline" className="rounded-2xl font-bold"><Printer size={17} className="mr-2" />พิมพ์ซ้ำ</Button>
+                      {(order.paymentStatus === "unpaid" || order.deliveryStatus === "pending") && (
+                        <div className="mb-2 flex flex-wrap gap-2">
+                          {order.paymentStatus === "unpaid" && <Button onClick={() => markPaid(order.orderId)} className="h-10 rounded-xl bg-[#22C55E] px-3 text-sm font-bold hover:bg-[#16A34A]"><CheckCircle2 size={15} className="mr-1.5" />ติ๊กจ่ายแล้ว</Button>}
+                          {order.deliveryStatus === "pending" && <Button onClick={() => markDelivered(order.orderId)} className="h-10 rounded-xl bg-[#F59E0B] px-3 text-sm font-bold hover:bg-[#D97706]"><Truck size={15} className="mr-1.5" />ติ๊กส่งแล้ว</Button>}
+                        </div>
+                      )}
+                      <div className="grid gap-2 min-[420px]:grid-cols-3">
+                        <Button onClick={() => openSavedOrder(order.orderId)} variant="outline" className="h-10 rounded-xl px-3 text-sm font-black"><FileText size={15} className="mr-1.5 shrink-0" />ดูบิล</Button>
+                        <Button onClick={() => printSavedReceipt(order)} variant="outline" className="h-10 rounded-xl px-3 text-sm font-black"><Printer size={15} className="mr-1.5 shrink-0" />พิมพ์ซ้ำ</Button>
+                        <Button onClick={() => exportSavedReceiptPdf(order)} disabled={receiptBusy} variant="outline" className="h-10 rounded-xl px-3 text-sm font-black disabled:opacity-50"><FileText size={15} className="mr-1.5 shrink-0" />ดาวน์โหลด</Button>
                       </div>
                     </CardContent>
                   </Card>
@@ -2760,6 +2840,16 @@ export default function PorkPOSFrontend() {
                         <Button onClick={() => updateSavedOrder(viewingOrder.orderId)} className="h-12 rounded-2xl bg-[#96342F] font-black hover:bg-[#742622]">
                           บันทึกแก้ไขบิล
                         </Button>
+                        <div className="grid grid-cols-2 gap-3">
+                          <Button onClick={() => printSavedReceipt(viewingOrder)} variant="outline" className="h-12 rounded-2xl font-black">
+                            <Printer size={17} className="mr-2" />
+                            พิมพ์ซ้ำ
+                          </Button>
+                          <Button onClick={() => exportSavedReceiptPdf(viewingOrder)} disabled={receiptBusy} variant="outline" className="h-12 rounded-2xl font-black disabled:opacity-50">
+                            <FileText size={17} className="mr-2" />
+                            ดาวน์โหลด
+                          </Button>
+                        </div>
                         <Button onClick={closeSavedOrder} variant="outline" className="h-12 rounded-2xl font-black">
                           ปิด
                         </Button>

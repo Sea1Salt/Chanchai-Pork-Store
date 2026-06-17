@@ -30,7 +30,7 @@ select {
   left: 0;
   top: 0;
   z-index: -1;
-  width: 794px;
+  width: 210mm;
   background: #ffffff;
   color: #2f2f2f;
   pointer-events: none;
@@ -40,22 +40,22 @@ select {
 .receipt-paper {
   display: flex;
   flex-direction: column;
-  min-height: 1123px;
-  width: 794px;
-  padding: 0 34px 28px;
+  min-height: 297mm;
+  width: 210mm;
+  padding: 0 9mm 7.5mm;
   background: #ffffff;
   color: #2f2f2f;
   font-family: "Noto Sans Thai", Inter, ui-sans-serif, system-ui, sans-serif;
 }
 
 .receipt-titlebar {
-  margin: 0 -34px 26px;
-  background: #96342F;
-  color: #ffffff;
+  margin: 0 0 7mm;
+  background: transparent;
+  color: #1f1f1f;
   font-size: 22px;
   font-weight: 900;
   line-height: 1;
-  padding: 12px 42px;
+  padding: 8mm 2mm 0;
 }
 
 .receipt-info-grid {
@@ -325,8 +325,8 @@ select {
 
 @media print {
   @page {
-    margin: 10mm;
     size: A4 portrait;
+    margin: 0;
   }
 
   body * {
@@ -343,18 +343,7 @@ select {
     position: absolute;
     top: 0;
     transform: none;
-    width: 190mm;
+    width: 210mm;
     z-index: auto;
-  }
-
-  .receipt-paper {
-    min-height: 277mm;
-    width: 190mm;
-    padding: 0;
-  }
-
-  .receipt-titlebar {
-    margin-left: 0;
-    margin-right: 0;
   }
 }
