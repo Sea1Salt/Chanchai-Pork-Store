@@ -5,7 +5,7 @@ export default {
     extend: {
       fontFamily: {
         sans: [
-          "Inter",
+          "IBM Plex Sans Thai",
           "Noto Sans Thai",
           "ui-sans-serif",
           "system-ui",

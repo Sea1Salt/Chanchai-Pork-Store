@@ -13,6 +13,15 @@ export async function createOrder(order) {
   return request("createOrder", { order });
 }
 
+export async function updateOrder(order) {
+  return request("updateOrder", {
+    order: {
+      ...order,
+      expectedUpdatedAt: order.expectedUpdatedAt || order.updatedAt || "",
+    },
+  });
+}
+
 export async function updateOrderStatus(payload) {
   return request("updateOrderStatus", payload);
 }
@@ -33,6 +42,10 @@ export async function deleteSeller(id) {
   return request("deleteSeller", { id });
 }
 
+export async function deleteOrder(orderId) {
+  return request("deleteOrder", { orderId });
+}
+
 export async function updateProductPrice(payload) {
   return request("updateProductPrice", payload);
 }
@@ -42,6 +55,7 @@ async function request(action, payload = {}) {
     throw new Error("Missing VITE_GOOGLE_SCRIPT_URL");
   }
 
+  const startedAt = Date.now();
   const response = await fetch(SCRIPT_URL, {
     method: "POST",
     headers: {
@@ -53,10 +67,17 @@ async function request(action, payload = {}) {
       ...payload,
     }),
   });
+  const durationMs = Date.now() - startedAt;
 
   const data = await response.json();
+  if (import.meta.env.DEV) {
+    const serverDuration = Number.isFinite(Number(data.durationMs)) ? ` · server ${data.durationMs}ms` : "";
+    console.debug(`[GoogleSheets] ${action} completed in ${durationMs}ms${serverDuration}`);
+  }
   if (!response.ok || data.ok === false) {
-    throw new Error(data.error || `Google Sheets request failed: ${action}`);
+    const error = new Error(data.error || `Google Sheets request failed: ${action}`);
+    error.code = data.code || "REQUEST_FAILED";
+    throw error;
   }
 
   return data;

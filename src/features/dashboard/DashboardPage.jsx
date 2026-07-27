@@ -1,0 +1,226 @@
+import React from "react";
+import {
+  BarChart3,
+  CheckCircle2,
+  ReceiptText,
+  Scale,
+  Truck,
+  XCircle,
+} from "lucide-react";
+import { AppShell, CardBlock, DashCard, PageTitle, SegmentedControl } from "@/components/pos/common";
+import { BarChart, DonutChart, HorizontalStatusChart, MiniLineChart } from "@/components/pos/charts";
+import { formatThaiDate, getOrderDateKey } from "@/domain/pos";
+
+function CalendarHeatmap({ data, onSelectDate }) {
+  const maxValue = Math.max(...data.map((item) => item.total), 1);
+  return (
+    <div
+      className="grid gap-1.5 lg:gap-2"
+      style={{ gridTemplateColumns: "repeat(auto-fit, minmax(42px, 1fr))" }}
+    >
+      {data.map((item) => {
+        const intensity = item.total / maxValue;
+        const background = item.total === 0
+          ? "#F3F4F6"
+          : intensity > 0.75
+            ? "#742622"
+            : intensity > 0.45
+              ? "#96342F"
+              : intensity > 0.2
+                ? "#DCA8A4"
+                : "#EFD4D1";
+        const color = intensity > 0.45 ? "#FFFFFF" : "#742622";
+
+        return (
+          <button
+            key={item.key}
+            onClick={() => onSelectDate(item.key)}
+            className="flex min-h-[48px] min-w-0 flex-col items-center justify-center rounded-lg p-1.5 text-center transition hover:-translate-y-0.5 hover:shadow-md lg:min-h-[68px] lg:rounded-xl lg:p-2"
+            style={{ background, color }}
+            title={`${item.label}: ฿${item.total.toLocaleString()} / ${item.count} บิล`}
+          >
+            <b className="block text-xs leading-none lg:text-base">{item.day}</b>
+            <span className="mt-1 flex min-h-3 items-center justify-center gap-1 lg:mt-2 lg:min-h-4">
+              {item.count > 0 && <span className="h-1.5 w-1.5 rounded-full bg-current lg:h-2 lg:w-2" />}
+              {item.count > 0 && <span className="text-[9px] font-black lg:text-[11px]">{item.count}</span>}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function RankingList({ data, valuePrefix = "", valueSuffix = "", emptyText = "ยังไม่มีข้อมูล" }) {
+  const maxValue = Math.max(...data.map((item) => item.value), 1);
+  if (data.length === 0) {
+    return <p className="rounded-xl border border-dashed p-4 text-center text-xs text-[#777] lg:rounded-2xl lg:p-6 lg:text-sm">{emptyText}</p>;
+  }
+
+  return (
+    <div className="space-y-2 lg:space-y-3">
+      {data.map((item, index) => {
+        const width = Math.max(8, (item.value / maxValue) * 100);
+        return (
+          <div key={item.label} className="rounded-xl border border-[#ECECEC] p-3 lg:rounded-2xl lg:p-4">
+            <div className="mb-2 flex items-start justify-between gap-2 lg:mb-3 lg:gap-3">
+              <div className="flex items-start gap-2 lg:gap-3">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F8ECEB] text-xs font-black text-[#96342F] lg:h-8 lg:w-8 lg:text-sm">{index + 1}</span>
+                <div>
+                  <b className="text-xs lg:text-base">{item.label}</b>
+                  <p className="text-[10px] text-[#777] lg:text-xs">{item.count} บิล · {item.kg.toFixed(3)} กก.</p>
+                </div>
+              </div>
+              <b className="text-xs text-[#96342F] lg:text-base">{valuePrefix}{item.value.toLocaleString()}{valueSuffix}</b>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-[#F3F3F3] lg:h-3">
+              <div className="h-full rounded-full bg-[#96342F]" style={{ width: `${width}%` }} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function OrderCompactList({ orders, emptyText, tone = "red", renderStatusBadge }) {
+  const toneClass = tone === "orange" ? "text-[#F59E0B]" : "text-[#96342F]";
+  if (orders.length === 0) {
+    return <p className="rounded-xl border border-dashed p-4 text-center text-xs text-[#777] lg:rounded-2xl lg:p-6 lg:text-sm">{emptyText}</p>;
+  }
+
+  return (
+    <div className="space-y-2 lg:space-y-3">
+      {orders.map((order) => (
+        <div key={order.orderId} className="rounded-xl border border-[#ECECEC] p-3 lg:rounded-2xl lg:p-4">
+          <div className="flex items-start justify-between gap-2 lg:gap-3">
+            <div>
+              <b className="text-xs lg:text-base">{order.orderId}</b>
+              <p className="mt-0.5 text-[10px] text-[#777] lg:mt-1 lg:text-sm">
+                {order.customerName} · {formatThaiDate(getOrderDateKey(order))}
+              </p>
+              <p className="mt-0.5 text-[9px] text-[#999] lg:mt-1 lg:text-xs">{order.seller} · {order.time}</p>
+            </div>
+            <p className={`text-right text-base font-black lg:text-xl ${toneClass}`}>
+              ฿{Number(order.total || 0).toLocaleString()}
+            </p>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5 lg:mt-3 lg:gap-2">
+            {renderStatusBadge(order.paymentStatus)}
+            {renderStatusBadge(order.deliveryStatus)}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function DashboardPage({
+  appShellProps,
+  dashboard,
+  averageBill,
+  totalKg,
+  dashboardRange,
+  onDashboardRangeChange,
+  salesTrendData,
+  salesHeatmapData,
+  onSelectOrderDate,
+  topCustomerData,
+  productSalesData,
+  unpaidOrders,
+  todayDeliveryChartData,
+  pendingDeliveryOrders,
+  sellerSalesData,
+  paymentChartData,
+  deliveryChartData,
+  hourlySalesData,
+  orders,
+  renderStatusBadge,
+}) {
+  const compactOrders = (list, emptyText, tone) => (
+    <OrderCompactList
+      orders={list}
+      emptyText={emptyText}
+      tone={tone}
+      renderStatusBadge={renderStatusBadge}
+    />
+  );
+
+  return (
+    <AppShell {...appShellProps}>
+      <PageTitle title="Dashboard" subtitle="สรุปยอดขาย ลูกค้า สินค้า เงินค้าง งานส่ง น้ำหนัก และผลกระทบราคา" />
+
+      <div className="grid gap-2.5 md:grid-cols-3 xl:grid-cols-6 lg:gap-4">
+        <DashCard label="ยอดขายรวม" value={`฿${dashboard.totalSales.toLocaleString()}`} icon={BarChart3} color="#96342F" />
+        <DashCard label="ยอดจ่ายแล้ว" value={`฿${dashboard.paidTotal.toLocaleString()}`} icon={CheckCircle2} color="#16A34A" />
+        <DashCard label="ยอดยังไม่จ่าย" value={`฿${dashboard.unpaidTotal.toLocaleString()}`} icon={XCircle} color="#DC2626" />
+        <DashCard label="รอจัดส่ง" value={dashboard.pendingCount} icon={Truck} color="#F59E0B" />
+        <DashCard label="เฉลี่ยต่อบิล" value={`฿${averageBill.toLocaleString()}`} icon={ReceiptText} color="#8B5CF6" />
+        <DashCard label="น้ำหนักรวม" value={`${totalKg.toFixed(2)} กก.`} icon={Scale} color="#2563EB" />
+      </div>
+
+      <div className="mt-3 grid items-start gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(400px,0.9fr)]">
+        <CardBlock
+          title={dashboardRange === "daily" ? "ยอดขายรายวัน" : dashboardRange === "monthly" ? "ยอดขายรายเดือน" : "ยอดขายรายปี"}
+          action={
+            <SegmentedControl
+              value={dashboardRange}
+              onChange={onDashboardRangeChange}
+              options={[["daily", "รายวัน"], ["monthly", "รายเดือน"], ["yearly", "รายปี"]]}
+            />
+          }
+        >
+          <MiniLineChart data={salesTrendData} />
+        </CardBlock>
+        <CardBlock title="ยอดขาย 30 วัน">
+          <CalendarHeatmap data={salesHeatmapData} onSelectDate={onSelectOrderDate} />
+        </CardBlock>
+      </div>
+
+      <div className="mt-3 grid gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[1fr_1fr]">
+        <CardBlock title="Top ลูกค้า">
+          <RankingList data={topCustomerData} valuePrefix="฿" emptyText="ยังไม่มีข้อมูลลูกค้า" />
+        </CardBlock>
+        <CardBlock title="Top สินค้าขายดี">
+          <BarChart data={productSalesData.slice(0, 8)} valuePrefix="฿" color="#742622" subLabel="ครั้ง" showKg />
+        </CardBlock>
+      </div>
+
+      <div className="mt-3 grid gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[0.9fr_1.1fr]">
+        <CardBlock title="ยอดค้างชำระ">
+          {compactOrders(unpaidOrders, "ไม่มีบิลค้างชำระ", "red")}
+        </CardBlock>
+        <CardBlock title="สถานะจัดส่งวันนี้">
+          <div className="space-y-5">
+            <HorizontalStatusChart data={todayDeliveryChartData} />
+            {compactOrders(pendingDeliveryOrders, "วันนี้ไม่มีรายการรอจัดส่ง", "orange")}
+          </div>
+        </CardBlock>
+      </div>
+
+      <div className="mt-3 grid gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+        <CardBlock title="ยอดขายแยกตามผู้ขาย">
+          <BarChart data={sellerSalesData} valuePrefix="฿" color="#96342F" subLabel="บิล" />
+        </CardBlock>
+        <CardBlock title="จ่ายแล้ว / ยังไม่จ่าย">
+          <DonutChart data={paymentChartData} centerLabel="ยอดรวม" centerValue={`฿${dashboard.totalSales.toLocaleString()}`} />
+        </CardBlock>
+      </div>
+
+      <div className="mt-3 grid gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[1fr_1fr]">
+        <CardBlock title="สถานะจัดส่งทั้งหมด">
+          <HorizontalStatusChart data={deliveryChartData} />
+        </CardBlock>
+        <CardBlock title="ยอดขายตามเวลา">
+          <MiniLineChart data={hourlySalesData} />
+        </CardBlock>
+      </div>
+
+      <div className="mt-3 lg:mt-6">
+        <CardBlock title="บิลล่าสุด">
+          {compactOrders(orders.slice(0, 6), "ยังไม่มีบิลล่าสุด")}
+        </CardBlock>
+      </div>
+    </AppShell>
+  );
+}

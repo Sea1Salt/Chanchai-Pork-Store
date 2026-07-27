@@ -1,0 +1,355 @@
+export function buildDraftPrices(productRows = []) {
+  return productRows.reduce((draft, product) => {
+    draft[product.id] = String(product.price || 0);
+    return draft;
+  }, {});
+}
+
+export function buildDefaultCustomPrices(productRows = []) {
+  return productRows.reduce((prices, product) => {
+    prices[product.id] = Number(product.price || 0);
+    return prices;
+  }, {});
+}
+
+export function safeJsonParse(value, fallback) {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return fallback;
+  }
+}
+
+function pickFirstValue(row = {}, keys = []) {
+  for (const key of keys) {
+    if (row[key] !== undefined && row[key] !== null && String(row[key]).trim() !== "") {
+      return row[key];
+    }
+  }
+  return "";
+}
+
+export function parseCustomPrices(value) {
+  if (!value) return {};
+  const rawPrices = typeof value === "string" ? safeJsonParse(value, {}) : value;
+  if (!rawPrices || typeof rawPrices !== "object" || Array.isArray(rawPrices)) return {};
+
+  return Object.keys(rawPrices).reduce((prices, productId) => {
+    const price = Number(rawPrices[productId] || 0);
+    if (Number.isFinite(price) && price > 0) prices[productId] = price;
+    return prices;
+  }, {});
+}
+
+export function serializeProfileCustomPrices(prices, productIds) {
+  return JSON.stringify({ ...(prices || {}), __savedProducts: productIds || [] });
+}
+
+export function parseSavedProductIds(value) {
+  const parsed = Array.isArray(value) ? value : safeJsonParse(value, []);
+  if (!Array.isArray(parsed)) return [];
+  return [...new Set(parsed.map((id) => String(id || "").trim()).filter(Boolean))];
+}
+
+export function serializeSavedProductIds(productIds) {
+  return JSON.stringify(productIds || []);
+}
+
+export function normalizeProfileName(value) {
+  return String(value || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("th-TH");
+}
+
+export function readSavedProductIds(customer = {}) {
+  const savedProducts = parseSavedProductIds(customer.savedProducts || customer.savedProductIds);
+  if (savedProducts.length > 0) return savedProducts;
+  const rawCustomPrices = typeof customer.customPrices === "string"
+    ? safeJsonParse(customer.customPrices, {})
+    : customer.customPrices || {};
+  return parseSavedProductIds(rawCustomPrices.__savedProducts);
+}
+
+export function parseAmountExpression(value) {
+  return String(value || "")
+    .split("+")
+    .map((part) => Number(part.replace(/[^0-9.]/g, "")))
+    .filter((amount) => Number.isFinite(amount) && amount > 0)
+    .reduce((sum, amount) => sum + amount, 0);
+}
+
+export function parsePositiveNumber(value) {
+  const number = Number(String(value ?? "").replace(/[^0-9.]/g, ""));
+  return Number.isFinite(number) && number > 0 ? number : 0;
+}
+
+export function formatInputNumber(value, maximumFractionDigits = 2) {
+  return Number(value || 0).toLocaleString(undefined, { maximumFractionDigits });
+}
+
+export function getOrderLineDrivers(line = {}) {
+  if (Array.isArray(line.drivers)) return line.drivers;
+  return parsePositiveNumber(line.price) > 0 ? ["price"] : [];
+}
+
+export function calculateOrderLine(line = {}) {
+  const drivers = getOrderLineDrivers(line);
+  let amount = parseAmountExpression(line.amount);
+  let weight = parsePositiveNumber(line.weight);
+  let price = parsePositiveNumber(line.price);
+  let mode = "manual";
+
+  if (drivers.includes("amount") && drivers.includes("price")) {
+    mode = "amount-price";
+    weight = amount > 0 && price > 0 ? amount / price : 0;
+  } else if (drivers.includes("weight") && drivers.includes("price")) {
+    mode = "weight-price";
+    amount = weight > 0 && price > 0 ? weight * price : 0;
+  } else if (drivers.includes("amount") && drivers.includes("weight")) {
+    mode = "amount-weight";
+    price = amount > 0 && weight > 0 ? amount / weight : 0;
+  }
+
+  return { amount, weight, price, mode, drivers };
+}
+
+export function uniqueById(rows = []) {
+  const byId = new Map();
+  rows.forEach((row) => {
+    if (!row?.id) return;
+    byId.set(String(row.id), row);
+  });
+  return Array.from(byId.values());
+}
+
+export function getNextEntityId(rows, prefix) {
+  const maxNumber = rows.reduce((max, row) => {
+    const id = String(row?.id || "");
+    if (!id.startsWith(prefix)) return max;
+
+    const numericPart = Number(id.slice(prefix.length));
+    return Number.isFinite(numericPart) ? Math.max(max, numericPart) : max;
+  }, 0);
+
+  return `${prefix}${String(maxNumber + 1).padStart(3, "0")}`;
+}
+
+export function normalizeSellers(rows = []) {
+  return uniqueById(rows).map((seller) => ({
+    ...seller,
+    id: String(seller.id || ""),
+    name: String(seller.name || ""),
+    role: String(seller.role || "Seller"),
+    todayOrders: Number(seller.todayOrders || 0),
+    pin: String(seller.pin || ""),
+  }));
+}
+
+export function normalizeCustomers(rows = []) {
+  return uniqueById(rows).map((customer) => ({
+    ...customer,
+    id: String(customer.id || ""),
+    name: String(customer.name || ""),
+    address: String(customer.address || ""),
+    note: String(customer.note || ""),
+    customPrices: parseCustomPrices(customer.customPrices),
+    savedProductIds: readSavedProductIds(customer),
+  }));
+}
+
+export function normalizeOrders(rows = []) {
+  return rows.map((order) => ({
+    ...order,
+    orderId: String(pickFirstValue(order, ["orderId", "orderID", "order_id", "Order ID", "OrderID", "เลขที่บิล", "id"])),
+    time: String(order.time || ""),
+    seller: String(order.seller || ""),
+    customerName: String(order.customerName || ""),
+    paymentStatus: String(order.paymentStatus || ""),
+    deliveryStatus: String(order.deliveryStatus || ""),
+    orderStatus: String(order.orderStatus || ""),
+    deliveryAddress: String(order.deliveryAddress || ""),
+    note: String(order.note || ""),
+    total: Number(order.total || 0),
+    items: (order.items || []).map((item) => ({
+      ...item,
+      productId: String(item.productId || ""),
+      name: String(item.name || ""),
+      amount: Number(item.amount || 0),
+      weight: Number(item.weight || 0),
+      price: Number(item.price || 0),
+    })),
+  }));
+}
+
+export function formatDateKey(dateInput) {
+  const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(date.getTime())) return formatDateKey(new Date());
+
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function makeDateWithCurrentTime(dateKey, now = new Date()) {
+  const [year, month, day] = String(dateKey || "").split("-").map(Number);
+  if (!year || !month || !day) return now;
+
+  return new Date(
+    year,
+    month - 1,
+    day,
+    now.getHours(),
+    now.getMinutes(),
+    now.getSeconds(),
+    now.getMilliseconds()
+  );
+}
+
+export function getOrderDateKey(order) {
+  const dateSource = order.createdAt || order.updatedAt;
+  if (dateSource) {
+    const date = new Date(dateSource);
+    if (!Number.isNaN(date.getTime())) return formatDateKey(date);
+  }
+
+  const idDate = String(order.orderId || "").match(/(\d{4})(\d{2})(\d{2})/);
+  if (idDate) return `${idDate[1]}-${idDate[2]}-${idDate[3]}`;
+  return formatDateKey(new Date());
+}
+
+export function formatOrderDatePart(dateInput = new Date()) {
+  return formatDateKey(dateInput).replace(/-/g, "");
+}
+
+export function getNextOrderId(orders, dateInput = new Date()) {
+  const orderDateKey = formatDateKey(dateInput);
+  const orderDatePart = formatOrderDatePart(dateInput);
+  const orderPrefix = `ORD-${orderDatePart}-`;
+  const todayOrders = orders.filter((order) => getOrderDateKey(order) === orderDateKey);
+  const maxRunningNumber = orders.reduce((max, order) => {
+    const orderId = String(order.orderId || "");
+    if (!orderId.startsWith(orderPrefix)) return max;
+    const runningNumber = Number(orderId.slice(orderPrefix.length));
+    return Number.isFinite(runningNumber) ? Math.max(max, runningNumber) : max;
+  }, 0);
+
+  const nextRunningNumber = Math.max(maxRunningNumber, todayOrders.length) + 1;
+  return `${orderPrefix}${String(nextRunningNumber).padStart(3, "0")}`;
+}
+
+export function formatThaiDate(dateKey) {
+  const [year, month, day] = String(dateKey).split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  if (Number.isNaN(date.getTime())) return dateKey;
+  return date.toLocaleDateString("th-TH", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+export function formatThaiMonth(dateKey) {
+  const [year, month] = String(dateKey).split("-").map(Number);
+  const date = new Date(year, month - 1, 1);
+  if (Number.isNaN(date.getTime())) return dateKey;
+  return date.toLocaleDateString("th-TH", { month: "long", year: "numeric" });
+}
+
+export function shiftMonth(dateKey, delta) {
+  const [year, month] = String(dateKey).split("-").map(Number);
+  return formatDateKey(new Date(year, month - 1 + delta, 1));
+}
+
+export function buildCalendarDays(dateKey, summary, today = new Date()) {
+  const [year, month] = String(dateKey).split("-").map(Number);
+  const firstDay = new Date(year, month - 1, 1);
+  const startOffset = firstDay.getDay();
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const days = Array.from({ length: startOffset }, () => null);
+
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const currentKey = formatDateKey(new Date(year, month - 1, day));
+    days.push({
+      key: currentKey,
+      day,
+      isToday: currentKey === formatDateKey(today),
+      summary: summary[currentKey] || null,
+    });
+  }
+  return days;
+}
+
+export function getOrdersKg(orderRows) {
+  return orderRows
+    .flatMap((order) => order.items || [])
+    .reduce((sum, item) => sum + Number(item.weight || 0), 0);
+}
+
+export function buildDashboardTrendData(range, orderRows, now = new Date()) {
+  if (range === "monthly") {
+    return Array.from({ length: 12 }, (_, index) => {
+      const date = new Date(now);
+      date.setMonth(date.getMonth() - (11 - index), 1);
+      const matchingOrders = orderRows.filter((order) => {
+        const orderDate = new Date(getOrderDateKey(order));
+        return orderDate.getFullYear() === date.getFullYear() && orderDate.getMonth() === date.getMonth();
+      });
+      return {
+        label: date.toLocaleDateString("th-TH", { month: "short" }),
+        value: matchingOrders.reduce((sum, order) => sum + Number(order.total || 0), 0),
+        count: matchingOrders.length,
+        kg: getOrdersKg(matchingOrders),
+      };
+    });
+  }
+
+  if (range === "yearly") {
+    return Array.from({ length: 5 }, (_, index) => {
+      const year = now.getFullYear() - (4 - index);
+      const matchingOrders = orderRows.filter(
+        (order) => new Date(getOrderDateKey(order)).getFullYear() === year
+      );
+      return {
+        label: String(year + 543),
+        value: matchingOrders.reduce((sum, order) => sum + Number(order.total || 0), 0),
+        count: matchingOrders.length,
+        kg: getOrdersKg(matchingOrders),
+      };
+    });
+  }
+
+  return Array.from({ length: 14 }, (_, index) => {
+    const date = new Date(now);
+    date.setDate(date.getDate() - (13 - index));
+    const key = formatDateKey(date);
+    const matchingOrders = orderRows.filter((order) => getOrderDateKey(order) === key);
+    return {
+      label: date.toLocaleDateString("th-TH", { day: "numeric", month: "short" }),
+      value: matchingOrders.reduce((sum, order) => sum + Number(order.total || 0), 0),
+      count: matchingOrders.length,
+      kg: getOrdersKg(matchingOrders),
+    };
+  });
+}
+
+export function formatReceiptDate(value) {
+  const date = value ? new Date(value) : new Date();
+  const safeDate = Number.isNaN(date.getTime()) ? new Date() : date;
+  return safeDate.toLocaleDateString("th-TH", {
+    day: "numeric",
+    month: "numeric",
+    year: "numeric",
+  });
+}
+
+export function getReceiptTotals(items, savedTotal) {
+  const subtotal = items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  const total = savedTotal === undefined || savedTotal === null || savedTotal === ""
+    ? Math.floor(subtotal)
+    : Number(savedTotal || 0);
+  return {
+    subtotal,
+    total,
+    roundingAmount: Math.max(0, subtotal - total),
+  };
+}

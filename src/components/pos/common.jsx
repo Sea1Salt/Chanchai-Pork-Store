@@ -1,0 +1,150 @@
+import React from "react";
+import { UserRound, X } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+
+export function AppShell({
+  header,
+  mobileNavOpen,
+  navItems,
+  onNavigate,
+  onCloseMobileNav,
+  children,
+}) {
+  return (
+    <main className="min-h-screen bg-[#F8F8F8] text-[#222]">
+      {header}
+
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40 md:hidden">
+          <div className="ml-auto h-full w-[82%] max-w-sm rounded-l-3xl bg-white p-5 shadow-2xl">
+            <div className="mb-5 flex items-center justify-between">
+              <p className="text-lg font-bold">เมนู</p>
+              <button onClick={onCloseMobileNav} className="rounded-full bg-gray-100 p-2">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="grid gap-3">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => onNavigate(item.id)}
+                    className="flex items-center gap-3 rounded-2xl bg-[#F7F7F7] p-4 text-left font-bold"
+                  >
+                    <Icon size={20} />
+                    {item.label}
+                  </button>
+                );
+              })}
+              <button
+                onClick={() => onNavigate("login")}
+                className="flex items-center gap-3 rounded-2xl bg-[#F8ECEB] p-4 text-left font-bold text-[#96342F]"
+              >
+                <UserRound size={20} />
+                เปลี่ยนผู้ขาย
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="mx-auto max-w-7xl px-3 py-3 sm:px-4 sm:py-4 md:px-5 md:py-5 lg:px-8 lg:py-8">
+        {children}
+      </div>
+    </main>
+  );
+}
+
+export function PageTitle({ title, subtitle, compact = false, dense = false }) {
+  return (
+    <div className={compact ? "" : "mb-4 lg:mb-6"}>
+      <p className={`${dense ? "mb-0.5 text-[9px] lg:mb-1 lg:text-[10px]" : "mb-1 text-[10px] lg:mb-2 lg:text-xs"} font-black uppercase tracking-[0.18em] text-[#96342F] lg:tracking-[0.25em]`}>
+        ร้านหมูชาญชัย
+      </p>
+      <h2 className={`${dense ? "text-xl sm:text-2xl lg:text-3xl" : "text-2xl sm:text-3xl lg:text-4xl"} font-black uppercase leading-tight`}>{title}</h2>
+      <p className={`${dense ? "text-xs lg:text-sm" : "text-xs lg:text-base"} mt-0.5 text-[#777] lg:mt-1`}>{subtitle}</p>
+    </div>
+  );
+}
+
+export function CardBlock({ title, action, children, compact = false }) {
+  return (
+    <Card className={`${compact ? "rounded-xl lg:rounded-2xl" : "rounded-2xl lg:rounded-3xl"} border bg-white shadow-sm`}>
+      <CardContent className={compact ? "p-3 lg:p-4" : "p-3.5 sm:p-4 lg:p-6"}>
+        <div className={`${compact ? "mb-2 gap-2 lg:mb-3" : "mb-3 gap-2 lg:mb-4 lg:gap-3"} flex flex-col md:flex-row md:items-center md:justify-between`}>
+          <h3 className={`${compact ? "text-base lg:text-lg" : "text-lg sm:text-xl lg:text-2xl"} font-black uppercase`}>{title}</h3>
+          {action}
+        </div>
+        {children}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function SegmentedControl({ value, onChange, options }) {
+  return (
+    <div
+      className="grid w-full rounded-2xl bg-[#F3F3F3] p-1 sm:w-auto lg:rounded-3xl"
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+    >
+      {options.map(([id, label]) => (
+        <button
+          key={id}
+          onClick={() => onChange(id)}
+          className={`flex min-h-9 min-w-[72px] items-center justify-center rounded-xl px-3 text-center text-xs font-black transition lg:min-h-11 lg:min-w-[88px] lg:rounded-2xl lg:px-5 lg:text-sm ${
+            value === id ? "bg-[#96342F] text-white shadow-sm" : "text-[#777] hover:text-[#96342F]"
+          }`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function InfoBox({ label, value, compact = false }) {
+  return (
+    <div className={`${compact ? "min-w-0 rounded-lg p-2 lg:rounded-xl lg:p-3" : "rounded-xl p-3 lg:rounded-2xl lg:p-4"} bg-[#F7F7F7]`}>
+      <p className={`${compact ? "text-[9px] lg:text-xs" : "text-xs lg:text-sm"} text-[#777]`}>{label}</p>
+      <b className={compact ? "break-words text-[10px] sm:text-xs lg:text-sm" : "text-sm lg:text-base"}>{value}</b>
+    </div>
+  );
+}
+
+export function StatusButton({ active, color, onClick, children, compact = false }) {
+  const activeClass = {
+    green: "border-[#22C55E] bg-[#ECFDF5] text-[#16A34A]",
+    red: "border-[#B94A43] bg-[#F8ECEB] text-[#B94A43]",
+    blue: "border-[#3B82F6] bg-[#EFF6FF] text-[#3B82F6]",
+    orange: "border-[#F59E0B] bg-[#FFFBEB] text-[#F59E0B]",
+  };
+
+  return (
+    <button
+      onClick={onClick}
+      className={`${compact ? "min-h-8 rounded-lg p-2 text-xs lg:min-h-10 lg:rounded-xl lg:p-3 lg:text-sm" : "rounded-xl p-3 text-sm lg:rounded-2xl lg:p-4 lg:text-base"} border text-left font-black ${
+        active ? activeClass[color] : "border-[#ECECEC] bg-white text-[#222]"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function DashCard({ label, value, icon: Icon, color }) {
+  return (
+    <Card className="rounded-2xl border bg-white shadow-sm lg:rounded-3xl">
+      <CardContent className="p-3.5 lg:p-5">
+        <div
+          className="mb-2 flex h-9 w-9 items-center justify-center rounded-lg text-white lg:mb-4 lg:h-12 lg:w-12 lg:rounded-xl"
+          style={{ backgroundColor: color }}
+        >
+          <Icon size={18} className="lg:h-6 lg:w-6" />
+        </div>
+        <p className="text-xs text-[#777] lg:text-sm">{label}</p>
+        <p className="mt-1 text-xl font-black lg:mt-2 lg:text-3xl" style={{ color }}>{value}</p>
+      </CardContent>
+    </Card>
+  );
+}
