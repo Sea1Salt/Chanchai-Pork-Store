@@ -99,7 +99,9 @@ export default function LoginPage({
   onPinChange,
   loginError,
   onLogin,
+  loginBusy,
   activeSeller,
+  canManageSellers,
   syncStatus,
   addModal,
   editModal,
@@ -196,13 +198,15 @@ export default function LoginPage({
                 </div>
                 <p className="mt-0.5 text-[10px] text-[#777] sm:text-xs lg:mt-1 lg:text-sm">เลือกผู้ขายแล้วใส่ PIN</p>
               </div>
-              <button
-                onClick={onAddSellerOpen}
-                className="flex h-7 w-7 items-center justify-center rounded-full border border-[#ECECEC] bg-white text-[#96342F] shadow-sm transition hover:border-[#96342F] hover:bg-[#F8ECEB] sm:h-8 sm:w-8 lg:h-11 lg:w-11"
-                aria-label="Add seller"
-              >
-                <Plus className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
-              </button>
+              {canManageSellers && (
+                <button
+                  onClick={onAddSellerOpen}
+                  className="flex h-7 w-7 items-center justify-center rounded-full border border-[#ECECEC] bg-white text-[#96342F] shadow-sm transition hover:border-[#96342F] hover:bg-[#F8ECEB] sm:h-8 sm:w-8 lg:h-11 lg:w-11"
+                  aria-label="Add seller"
+                >
+                  <Plus className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+                </button>
+              )}
             </div>
 
             <div className="mt-2.5 space-y-1.5 sm:mt-3 sm:space-y-2 lg:mt-6 lg:space-y-3">
@@ -236,28 +240,32 @@ export default function LoginPage({
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 sm:gap-3">
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onEditSellerOpen(seller);
-                        }}
-                        className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F7F7F7] text-[#666] transition hover:bg-[#EFEFEF] sm:h-7 sm:w-7"
-                        aria-label={`Edit ${seller.name}`}
-                      >
-                        <Pencil className="h-3 w-3 sm:h-[13px] sm:w-[13px]" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onDeleteSeller(seller.id);
-                        }}
-                        className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F8ECEB] text-[#B94A43] transition hover:bg-[#EFD4D1] sm:h-7 sm:w-7"
-                        aria-label={`Delete ${seller.name}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5 sm:h-3.5 sm:w-3.5" />
-                      </button>
+                      {canManageSellers && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onEditSellerOpen(seller);
+                            }}
+                            className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F7F7F7] text-[#666] transition hover:bg-[#EFEFEF] sm:h-7 sm:w-7"
+                            aria-label={`Edit ${seller.name}`}
+                          >
+                            <Pencil className="h-3 w-3 sm:h-[13px] sm:w-[13px]" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onDeleteSeller(seller.id);
+                            }}
+                            className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F8ECEB] text-[#B94A43] transition hover:bg-[#EFD4D1] sm:h-7 sm:w-7"
+                            aria-label={`Delete ${seller.name}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 sm:h-3.5 sm:w-3.5" />
+                          </button>
+                        </>
+                      )}
                       <div className={`h-3.5 w-3.5 rounded-full border-2 sm:h-4 sm:w-4 ${active ? "border-[#96342F] bg-[#96342F]" : "border-gray-300"}`} />
                     </div>
                   </div>
@@ -288,14 +296,14 @@ export default function LoginPage({
               </div>
             )}
 
-            <Button onClick={onLogin} className="mt-3 h-8 w-full rounded-lg bg-[#96342F] text-xs font-black uppercase hover:bg-[#742622] sm:h-9 sm:rounded-xl lg:mt-6 lg:h-12 lg:rounded-2xl lg:text-base">
-              Enter as {activeSeller.name} <ArrowRight className="ml-1.5 h-4 w-4 sm:ml-2 sm:h-[18px] sm:w-[18px]" />
+            <Button disabled={loginBusy} onClick={onLogin} className="mt-3 h-8 w-full rounded-lg bg-[#96342F] text-xs font-black uppercase hover:bg-[#742622] disabled:cursor-wait disabled:opacity-70 sm:h-9 sm:rounded-xl lg:mt-6 lg:h-12 lg:rounded-2xl lg:text-base">
+              {loginBusy ? "กำลังเข้าสู่ระบบ..." : `Enter as ${activeSeller.name}`} {!loginBusy && <ArrowRight className="ml-1.5 h-4 w-4 sm:ml-2 sm:h-[18px] sm:w-[18px]" />}
             </Button>
           </CardContent>
         </Card>
       </section>
 
-      {addModal.open && (
+      {canManageSellers && addModal.open && (
         <SellerFormModal
           mode="add"
           name={addModal.name}
@@ -306,7 +314,7 @@ export default function LoginPage({
           onSubmit={addModal.onSubmit}
         />
       )}
-      {editModal.open && editingSeller && (
+      {canManageSellers && editModal.open && editingSeller && (
         <SellerFormModal
           mode="edit"
           seller={editingSeller}

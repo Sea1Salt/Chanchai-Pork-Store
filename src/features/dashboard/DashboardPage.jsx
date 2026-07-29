@@ -11,12 +11,12 @@ import { AppShell, CardBlock, DashCard, PageTitle, SegmentedControl } from "@/co
 import { BarChart, DonutChart, HorizontalStatusChart, MiniLineChart } from "@/components/pos/charts";
 import { formatThaiDate, getOrderDateKey } from "@/domain/pos";
 
-function CalendarHeatmap({ data, onSelectDate }) {
+function MonthlySalesGrid({ data, onSelectMonth }) {
   const maxValue = Math.max(...data.map((item) => item.total), 1);
   return (
     <div
       className="grid gap-1.5 lg:gap-2"
-      style={{ gridTemplateColumns: "repeat(auto-fit, minmax(42px, 1fr))" }}
+      style={{ gridTemplateColumns: "repeat(auto-fit, minmax(104px, 1fr))" }}
     >
       {data.map((item) => {
         const intensity = item.total / maxValue;
@@ -34,15 +34,18 @@ function CalendarHeatmap({ data, onSelectDate }) {
         return (
           <button
             key={item.key}
-            onClick={() => onSelectDate(item.key)}
-            className="flex min-h-[48px] min-w-0 flex-col items-center justify-center rounded-lg p-1.5 text-center transition hover:-translate-y-0.5 hover:shadow-md lg:min-h-[68px] lg:rounded-xl lg:p-2"
+            onClick={() => onSelectMonth(item.key)}
+            className="flex min-h-[82px] min-w-0 flex-col items-start justify-between rounded-lg p-2 text-left transition hover:-translate-y-0.5 hover:shadow-md lg:min-h-[96px] lg:rounded-xl lg:p-3"
             style={{ background, color }}
             title={`${item.label}: ฿${item.total.toLocaleString()} / ${item.count} บิล`}
           >
-            <b className="block text-xs leading-none lg:text-base">{item.day}</b>
-            <span className="mt-1 flex min-h-3 items-center justify-center gap-1 lg:mt-2 lg:min-h-4">
-              {item.count > 0 && <span className="h-1.5 w-1.5 rounded-full bg-current lg:h-2 lg:w-2" />}
-              {item.count > 0 && <span className="text-[9px] font-black lg:text-[11px]">{item.count}</span>}
+            <span className="text-[10px] font-black uppercase tracking-[0.08em] opacity-80 lg:text-xs">{item.label}</span>
+            <span>
+              <b className="block text-base leading-none lg:text-xl">฿{item.total.toLocaleString()}</b>
+              <span className="mt-1 flex min-h-3 items-center gap-1 text-[9px] font-black lg:min-h-4 lg:text-[11px]">
+                {item.count > 0 && <span className="h-1.5 w-1.5 rounded-full bg-current lg:h-2 lg:w-2" />}
+                {item.count > 0 ? `${item.count} บิล` : "ยังไม่มีบิล"}
+              </span>
             </span>
           </button>
         );
@@ -172,8 +175,8 @@ export default function DashboardPage({
         >
           <MiniLineChart data={salesTrendData} />
         </CardBlock>
-        <CardBlock title="ยอดขาย 30 วัน">
-          <CalendarHeatmap data={salesHeatmapData} onSelectDate={onSelectOrderDate} />
+        <CardBlock title="ยอดขายรายเดือน">
+          <MonthlySalesGrid data={salesHeatmapData} onSelectMonth={onSelectOrderDate} />
         </CardBlock>
       </div>
 

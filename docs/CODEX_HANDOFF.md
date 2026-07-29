@@ -90,11 +90,13 @@ Frontend เรียก API ผ่าน:
 Environment variables:
 
 ```text
-VITE_GOOGLE_SCRIPT_URL
-VITE_GOOGLE_SCRIPT_TOKEN
+GOOGLE_SCRIPT_URL
+GOOGLE_SCRIPT_TOKEN
+SESSION_SECRET
+ALLOWED_ORIGINS
 ```
 
-ห้ามใส่ค่าจริงของ token ลง Git
+ห้ามใส่ค่าจริงของ token ลง Git และห้ามใช้ prefix `VITE_` กับ secret
 
 Apps Script ล่าสุดอยู่ที่:
 
@@ -106,7 +108,7 @@ Spreadsheet ID ปัจจุบันถูกกำหนดใน `Code.gs`
 
 ```text
 Sellers
-id, name, role, todayOrders, pin, active
+id, name, role, todayOrders, pin, pinHash, pinSalt, active
 
 Customers
 id, name, address, note, active, customPrices, savedProducts
@@ -115,7 +117,7 @@ Products
 id, name, price, imageKey, active
 
 Orders
-orderId, time, seller, customerName, phone, total,
+orderId, clientRequestId, time, sellerId, seller, customerId, customerName, phone, total,
 paymentStatus, deliveryStatus, orderStatus,
 deliveryAddress, note, createdAt, updatedAt
 

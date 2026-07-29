@@ -1,8 +1,23 @@
-const SCRIPT_URL = import.meta.env.VITE_GOOGLE_SCRIPT_URL || "";
-const APP_TOKEN = import.meta.env.VITE_GOOGLE_SCRIPT_TOKEN || "";
+const POS_API_URL = "/api/pos";
+const AUTH_API_URL = "/api/auth";
 
 export function isGoogleSheetsConfigured() {
-  return Boolean(SCRIPT_URL);
+  return true;
+}
+
+export async function getAuthState() {
+  return apiFetch(AUTH_API_URL, { method: "GET" });
+}
+
+export async function loginSeller(sellerId, pin) {
+  return apiFetch(AUTH_API_URL, {
+    method: "POST",
+    body: JSON.stringify({ sellerId, pin }),
+  });
+}
+
+export async function logoutSeller() {
+  return apiFetch(AUTH_API_URL, { method: "DELETE" });
 }
 
 export async function getInitialData() {
@@ -42,41 +57,48 @@ export async function deleteSeller(id) {
   return request("deleteSeller", { id });
 }
 
-export async function deleteOrder(orderId) {
-  return request("deleteOrder", { orderId });
-}
-
 export async function updateProductPrice(payload) {
   return request("updateProductPrice", payload);
 }
 
 async function request(action, payload = {}) {
-  if (!SCRIPT_URL) {
-    throw new Error("Missing VITE_GOOGLE_SCRIPT_URL");
-  }
-
   const startedAt = Date.now();
-  const response = await fetch(SCRIPT_URL, {
+  const data = await apiFetch(POS_API_URL, {
     method: "POST",
-    headers: {
-      "Content-Type": "text/plain;charset=utf-8",
-    },
-    body: JSON.stringify({
-      action,
-      token: APP_TOKEN,
-      ...payload,
-    }),
+    body: JSON.stringify({ action, ...payload }),
   });
   const durationMs = Date.now() - startedAt;
 
-  const data = await response.json();
   if (import.meta.env.DEV) {
     const serverDuration = Number.isFinite(Number(data.durationMs)) ? ` · server ${data.durationMs}ms` : "";
-    console.debug(`[GoogleSheets] ${action} completed in ${durationMs}ms${serverDuration}`);
+    console.debug(`[POS API] ${action} completed in ${durationMs}ms${serverDuration}`);
   }
+
+  return data;
+}
+
+async function apiFetch(url, options) {
+  const response = await fetch(url, {
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    ...options,
+  });
+
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    const error = new Error("Backend returned an invalid response.");
+    error.code = "INVALID_RESPONSE";
+    throw error;
+  }
+
   if (!response.ok || data.ok === false) {
-    const error = new Error(data.error || `Google Sheets request failed: ${action}`);
+    const error = new Error(data.error || "Backend request failed.");
     error.code = data.code || "REQUEST_FAILED";
+    error.status = response.status;
     throw error;
   }
 

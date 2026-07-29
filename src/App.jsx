@@ -72,8 +72,11 @@ import {
   createOrder as createSheetOrder,
   deleteCustomer as deleteSheetCustomer,
   deleteSeller as deleteSheetSeller,
+  getAuthState,
   getInitialData,
   isGoogleSheetsConfigured,
+  loginSeller as authenticateSeller,
+  logoutSeller as endSellerSession,
   updateOrder as updateSheetOrder,
   updateOrderStatus as updateSheetOrderStatus,
   updateProductPrice as updateSheetProductPrice,
@@ -81,13 +84,119 @@ import {
   upsertSeller as upsertSheetSeller,
 } from "@/services/googleSheetsApi";
 
-const SHEETS_CACHE_KEY = "pork-pos-google-sheets-cache-v5";
+const LEGACY_SHEETS_CACHE_KEY = "pork-pos-google-sheets-cache-v5";
 const HERO_SLIDES = [
   { src: "/hero-pork-belly-new.jpg", alt: "หมูสามชั้นสด", position: "center 52%" },
   { src: "/hero-pork-loin-new.webp", alt: "สันนอกหมูสด", position: "center 50%" },
   { src: "/hero-pork-cuts-new.jpg", alt: "เนื้อหมูตัดชิ้นสด", position: "center 48%" },
   { src: "/hero-pork-ribs-new.jpg", alt: "ซี่โครงหมูสด", position: "center 52%" },
 ];
+
+const PDF_EXPORT_MAX_CANVAS_PIXELS = 18_000_000;
+const PDF_PAGE_OVERFLOW_TOLERANCE_MM = 1;
+const PDF_EXPORT_STAGE_MESSAGES = {
+  "PDF-01": "ข้อมูลบิลไม่พร้อม",
+  "PDF-02": "ไม่พบพื้นที่บิลสำหรับสร้าง PDF",
+  "PDF-03": "ฟอนต์หรือรูปภาพในบิลยังไม่พร้อม",
+  "PDF-04": "จับภาพบิลไม่สำเร็จ",
+  "PDF-05": "แปลงภาพบิลไม่สำเร็จ",
+  "PDF-06": "สร้างหรือดาวน์โหลดไฟล์ PDF ไม่สำเร็จ",
+};
+
+function nextBrowserPaint() {
+  return new Promise((resolve) => window.requestAnimationFrame(() => resolve()));
+}
+
+function makeReceiptPdfError(code, message, cause) {
+  const error = new Error(message || PDF_EXPORT_STAGE_MESSAGES[code] || "สร้าง PDF ไม่สำเร็จ");
+  error.pdfCode = code;
+  if (cause) error.cause = cause;
+  return error;
+}
+
+function formatReceiptPdfError(error, fallbackCode) {
+  const code = error?.pdfCode || fallbackCode || "PDF-06";
+  const fallbackMessage = PDF_EXPORT_STAGE_MESSAGES[code] || "สร้าง PDF ไม่สำเร็จ";
+  let message = "";
+
+  if (typeof error === "string") {
+    message = error;
+  } else if (error?.message) {
+    message = error.message;
+  } else if (error != null) {
+    try {
+      message = JSON.stringify(error);
+    } catch {
+      message = String(error);
+    }
+  }
+
+  return `[${code}] ${message || fallbackMessage}`;
+}
+
+async function waitForReceiptFonts(timeoutMs = 5000) {
+  if (!document.fonts?.ready) return true;
+
+  let timedOut = false;
+  await Promise.race([
+    document.fonts.ready,
+    new Promise((resolve) => {
+      window.setTimeout(() => {
+        timedOut = true;
+        resolve();
+      }, timeoutMs);
+    }),
+  ]);
+
+  return !timedOut;
+}
+
+async function waitForReceiptImages(rootElement) {
+  const images = Array.from(rootElement.querySelectorAll("img"));
+  await Promise.all(
+    images.map(async (image) => {
+      if (image.complete && image.naturalWidth > 0) return;
+
+      if (typeof image.decode === "function") {
+        try {
+          await image.decode();
+          return;
+        } catch {
+          // Fall through to the load/error events for browsers with partial decode support.
+        }
+      }
+
+      await new Promise((resolve) => {
+        image.addEventListener("load", resolve, { once: true });
+        image.addEventListener("error", resolve, { once: true });
+      });
+    })
+  );
+}
+
+function sanitizePdfFileName(value) {
+  const safeName = String(value || "receipt")
+    .trim()
+    .replace(/[<>:"/\\|?*\u0000-\u001F]/g, "-")
+    .replace(/\.+$/g, "");
+  return `${safeName || "receipt"}.pdf`;
+}
+
+function downloadPdfBlob(blob, fileName) {
+  if (!(blob instanceof Blob) || blob.size === 0) {
+    throw makeReceiptPdfError("PDF-06", "ไฟล์ PDF ที่สร้างได้ไม่มีข้อมูล");
+  }
+
+  const objectUrl = URL.createObjectURL(blob);
+  const downloadLink = document.createElement("a");
+  downloadLink.href = objectUrl;
+  downloadLink.download = fileName;
+  downloadLink.rel = "noopener";
+  document.body.appendChild(downloadLink);
+  downloadLink.click();
+  downloadLink.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000);
+}
 
 export default function PorkPOSFrontend() {
   const GENERAL_CUSTOMER_ID = "GENERAL_CUSTOMER";
@@ -102,7 +211,7 @@ export default function PorkPOSFrontend() {
   };
 
   const defaultSellers = [
-    { id: "S003", name: "Admin", role: "Admin", todayOrders: 31, pin: "0000" },
+    { id: "S003", name: "Admin", role: "Admin", todayOrders: 0 },
   ];
 
   const defaultCustomers = [
@@ -300,6 +409,8 @@ export default function PorkPOSFrontend() {
   const [selectedSeller, setSelectedSeller] = useState("S001");
   const [pin, setPin] = useState("");
   const [loginError, setLoginError] = useState("");
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [authSession, setAuthSession] = useState(null);
   const [showAddSellerModal, setShowAddSellerModal] = useState(false);
   const [showEditSellerModal, setShowEditSellerModal] = useState(false);
   const [editingSellerId, setEditingSellerId] = useState(null);
@@ -348,6 +459,8 @@ export default function PorkPOSFrontend() {
   const receiptRef = useRef(null);
   const [receiptSnapshot, setReceiptSnapshot] = useState(null);
   const [receiptBusy, setReceiptBusy] = useState(false);
+  const [receiptError, setReceiptError] = useState("");
+  const receiptBusyRef = useRef(false);
   const saveOrderBusyRef = useRef(false);
   const customerProfileSyncTimerRef = useRef(null);
   const customerProfileSyncSeqRef = useRef(0);
@@ -360,6 +473,16 @@ export default function PorkPOSFrontend() {
     error: "",
     lastSyncedAt: "",
   });
+
+  useEffect(() => {
+    if (!receiptError) return undefined;
+
+    const timeoutId = window.setTimeout(() => {
+      setReceiptError("");
+    }, 4500);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [receiptError]);
 
   useEffect(() => {
     if (page !== "login") return undefined;
@@ -375,21 +498,24 @@ export default function PorkPOSFrontend() {
     if (!sheetsEnabled || didLoadSheets.current) return;
     didLoadSheets.current = true;
 
-    const cachedData = readSheetsCache();
-    if (cachedData) {
-      applyInitialData(cachedData);
-      setSyncStatus((current) => ({
-        ...current,
-        lastSyncedAt: cachedData.cachedAtLabel || "cached",
-      }));
+    try {
+      window.localStorage.removeItem(LEGACY_SHEETS_CACHE_KEY);
+    } catch {
+      // Removing the legacy sensitive cache must not block sign-in.
     }
 
     setSyncStatus((current) => ({ ...current, loading: true, error: "" }));
 
-    getInitialData()
-      .then((data) => {
-        applyInitialData(data);
-        writeSheetsCache(data);
+    getAuthState()
+      .then(async (data) => {
+        applyLoginSellers(data.sellers);
+        if (!data.session) return;
+
+        setAuthSession(data.session);
+        setSelectedSeller(data.session.sellerId);
+        const initialData = await getInitialData();
+        applyInitialData(initialData);
+        setPage("sell");
         markSynced();
       })
       .catch((error) => markSyncError(error))
@@ -515,12 +641,18 @@ export default function PorkPOSFrontend() {
     label: "ขาประจำ / Regular",
   };
 
+  const canManagePrices = ["Manager", "Admin"].includes(authSession?.role);
+  const canDeleteCustomers = ["Manager", "Admin"].includes(authSession?.role);
   const navItems = [
     { id: "sell", label: "ขายใหม่", icon: ShoppingBasket },
     { id: "orders", label: "ติดตามบิล", icon: ClipboardList },
-    { id: "prices", label: "ตั้งราคา", icon: Settings },
+    ...(canManagePrices ? [{ id: "prices", label: "ตั้งราคา", icon: Settings }] : []),
     { id: "dashboard", label: "Dashboard", icon: BarChart3 },
   ];
+
+  useEffect(() => {
+    if (page === "prices" && authSession && !canManagePrices) setPage("sell");
+  }, [page, authSession, canManagePrices]);
 
   const filteredCustomers = allCustomers.filter((customer) => {
     const query = customerSearch.toLowerCase();
@@ -637,17 +769,20 @@ export default function PorkPOSFrontend() {
   const unpaidOrders = orders.filter((order) => order.paymentStatus === "unpaid").slice(0, 8);
   const pendingDeliveryOrders = todayOrders.filter((order) => order.deliveryStatus === "pending").slice(0, 6);
   const salesTrendData = buildDashboardTrendData(dashboardRange, orders);
-  const salesHeatmapData = Array.from({ length: 30 }, (_, index) => {
+  const salesHeatmapData = Array.from({ length: 12 }, (_, index) => {
     const date = new Date();
-    date.setDate(date.getDate() - (29 - index));
+    date.setDate(1);
+    date.setMonth(date.getMonth() - (11 - index));
     const key = formatDateKey(date);
-    const dateSummary = orderDateSummary[key] || { count: 0, total: 0 };
+    const matchingOrders = orders.filter((order) => {
+      const [orderYear, orderMonth] = getOrderDateKey(order).split("-").map(Number);
+      return orderYear === date.getFullYear() && orderMonth === date.getMonth() + 1;
+    });
     return {
       key,
-      day: date.getDate(),
-      label: date.toLocaleDateString("th-TH", { day: "numeric", month: "short" }),
-      total: dateSummary.total,
-      count: dateSummary.count,
+      label: date.toLocaleDateString("th-TH", { month: "short" }),
+      total: matchingOrders.reduce((sum, order) => sum + Number(order.total || 0), 0),
+      count: matchingOrders.length,
     };
   });
   const topCustomerData = Object.values(
@@ -723,7 +858,7 @@ export default function PorkPOSFrontend() {
     };
   }
 
-  async function persistCustomerProfileFromLines(lines = orderLineItems, { force = false } = {}) {
+  async function persistCustomerProfileFromLines(lines = orderLineItems, { force = false, reportGlobalError = true } = {}) {
     if (!canAutoUpdateCustomerProfile && !force) return null;
     if (!selectedCustomerCanSaveProfile) return null;
 
@@ -766,7 +901,7 @@ export default function PorkPOSFrontend() {
         setCustomerProfileSyncError(error?.message || "บันทึกโปรไฟล์ไม่สำเร็จ");
         setCustomerProfileSaving(false);
       }
-      markSyncError(error);
+      if (reportGlobalError) markSyncError(error);
       return null;
     }
   }
@@ -888,33 +1023,13 @@ export default function PorkPOSFrontend() {
     }
   }
 
-  function readSheetsCache() {
-    try {
-      const rawCache = window.localStorage.getItem(SHEETS_CACHE_KEY);
-      if (!rawCache) return null;
-      return JSON.parse(rawCache);
-    } catch (error) {
-      return null;
-    }
-  }
-
-  function writeSheetsCache(data) {
-    try {
-      const cachedAt = new Date();
-      window.localStorage.setItem(
-        SHEETS_CACHE_KEY,
-        JSON.stringify({
-          ...data,
-          cachedAt: cachedAt.toISOString(),
-          cachedAtLabel: cachedAt.toLocaleTimeString("th-TH", {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        })
-      );
-    } catch (error) {
-      // Cache failures should not block POS work.
-    }
+  function applyLoginSellers(rows) {
+    const nextSellers = normalizeSellers(rows);
+    if (nextSellers.length === 0) return;
+    setSellers(nextSellers);
+    setSelectedSeller((current) =>
+      nextSellers.some((seller) => seller.id === current) ? current : nextSellers[0].id
+    );
   }
 
   function markSynced() {
@@ -951,6 +1066,108 @@ export default function PorkPOSFrontend() {
     }
   }
 
+  function sameOrderSyncTarget(order, target) {
+    return (
+      Boolean(target.syncClientId && order.syncClientId === target.syncClientId) ||
+      String(order.orderId) === String(target.orderId)
+    );
+  }
+
+  function buildSheetOrderPayload(order) {
+    return {
+      orderId: order.orderId,
+      clientRequestId: order.clientRequestId || order.syncClientId || "",
+      time: order.time,
+      sellerId: order.sellerId || authSession?.sellerId || activeSeller.id,
+      seller: order.seller,
+      customerId: order.customerId || GENERAL_CUSTOMER_ID,
+      customerName: order.customerName,
+      phone: order.phone,
+      total: order.total,
+      paymentStatus: order.paymentStatus,
+      deliveryStatus: order.deliveryStatus,
+      orderStatus: order.orderStatus,
+      deliveryAddress: order.deliveryAddress,
+      note: order.note,
+      createdAt: order.createdAt,
+      updatedAt: order.updatedAt,
+      items: (order.items || []).map((item) => ({
+        productId: item.productId,
+        name: item.name,
+        amount: item.amount,
+        weight: item.weight,
+        price: item.price,
+      })),
+    };
+  }
+
+  async function syncOrderToSheet(orderSnapshot, { syncProfileLinesSnapshot = null } = {}) {
+    setSyncStatus((current) => ({ ...current, loading: sheetsEnabled, error: "" }));
+    setOrders((current) =>
+      current.map((order) =>
+        sameOrderSyncTarget(order, orderSnapshot)
+          ? { ...order, sheetSyncStatus: "pending", sheetSyncError: "" }
+          : order
+      )
+    );
+
+    try {
+      let persistedOrder = {
+        ...orderSnapshot,
+        sheetSyncStatus: sheetsEnabled ? "pending" : "synced",
+        sheetSyncError: "",
+      };
+
+      if (sheetsEnabled) {
+        const result = await createSheetOrder(buildSheetOrderPayload(orderSnapshot));
+        persistedOrder = {
+          ...orderSnapshot,
+          orderId: result.orderId,
+          updatedAt: result.updatedAt || orderSnapshot.updatedAt,
+          sheetSyncStatus: "synced",
+          sheetSyncError: "",
+        };
+        markSynced();
+      }
+
+      setOrders((current) =>
+        current.map((order) => (sameOrderSyncTarget(order, orderSnapshot) ? persistedOrder : order))
+      );
+      setSelectedViewOrderId((current) =>
+        current === orderSnapshot.orderId ? persistedOrder.orderId : current
+      );
+
+      if (syncProfileLinesSnapshot) {
+        persistCustomerProfileFromLines(syncProfileLinesSnapshot, {
+          force: true,
+          reportGlobalError: false,
+        });
+      }
+
+      return persistedOrder;
+    } catch (error) {
+      setOrders((current) =>
+        current.map((order) =>
+          sameOrderSyncTarget(order, orderSnapshot)
+            ? {
+                ...order,
+                sheetSyncStatus: "failed",
+                sheetSyncError: error?.message || "บันทึกลง Google Sheets ไม่สำเร็จ",
+              }
+            : order
+        )
+      );
+      markSyncError(error);
+      return null;
+    }
+  }
+
+  function retrySyncOrder(orderId) {
+    const order = orders.find((item) => String(item.orderId) === String(orderId));
+    if (!order) return;
+    syncOrderToSheet({ ...order, sheetSyncStatus: "pending", sheetSyncError: "" });
+  }
+
   function getOrderStatus(payment, delivery) {
     if (payment === "paid" && (delivery === "pickup" || delivery === "delivered")) return "completed";
     return "active";
@@ -958,6 +1175,10 @@ export default function PorkPOSFrontend() {
 
   function markPaid(orderId) {
     const order = orders.find((item) => item.orderId === orderId);
+    if (order && !isOrderSynced(order)) {
+      setSyncStatus((current) => ({ ...current, error: "รอให้บิลซิงก์กับ Google Sheets สำเร็จก่อนแก้สถานะ" }));
+      return;
+    }
     const nextOrder = order
       ? {
           ...order,
@@ -997,6 +1218,10 @@ export default function PorkPOSFrontend() {
 
   function markDelivered(orderId) {
     const order = orders.find((item) => item.orderId === orderId);
+    if (order && !isOrderSynced(order)) {
+      setSyncStatus((current) => ({ ...current, error: "รอให้บิลซิงก์กับ Google Sheets สำเร็จก่อนแก้สถานะ" }));
+      return;
+    }
     const nextOrder = order
       ? {
           ...order,
@@ -1045,6 +1270,10 @@ export default function PorkPOSFrontend() {
   async function updateSavedOrder(orderId) {
     const currentOrder = orders.find((order) => order.orderId === orderId);
     if (!currentOrder) return;
+    if (!isOrderSynced(currentOrder)) {
+      setSyncStatus((current) => ({ ...current, error: "รอให้บิลซิงก์กับ Google Sheets สำเร็จก่อนบันทึกแก้ไข" }));
+      return;
+    }
 
     const paymentInput = document.querySelector(`input[name="edit-payment-${orderId}"]:checked`);
     const deliveryInput = document.querySelector(`input[name="edit-delivery-${orderId}"]:checked`);
@@ -1105,23 +1334,69 @@ export default function PorkPOSFrontend() {
     }
   }
 
-  function handleSellerLogin() {
+  async function handleSellerLogin() {
+    if (loginBusy) return;
     if (!pin.trim()) {
       setLoginError("กรุณาใส่รหัส PIN ก่อนเข้าใช้งาน");
       return;
     }
 
-    if (pin !== activeSeller.pin) {
-      setLoginError("รหัส PIN ไม่ถูกต้อง");
-      return;
-    }
-
+    setLoginBusy(true);
     setLoginError("");
+    setSyncStatus((current) => ({ ...current, loading: true, error: "" }));
+    try {
+      const loginResult = await authenticateSeller(activeSeller.id, pin.trim());
+      const session = {
+        sellerId: loginResult.seller.id,
+        name: loginResult.seller.name,
+        role: loginResult.seller.role,
+      };
+      setAuthSession(session);
+      setSelectedSeller(session.sellerId);
+
+      const initialData = loginResult.initialData || await getInitialData();
+      applyInitialData(initialData);
+      setPin("");
+      setPage("sell");
+      markSynced();
+    } catch (error) {
+      setAuthSession(null);
+      setLoginError(
+        error?.code === "INVALID_CREDENTIALS"
+          ? "รหัส PIN ไม่ถูกต้อง"
+          : error?.message || "เข้าสู่ระบบไม่สำเร็จ"
+      );
+      markSyncError(error);
+    } finally {
+      setLoginBusy(false);
+      setSyncStatus((current) => ({ ...current, loading: false }));
+    }
+  }
+
+  async function handleSellerLogout() {
+    setMobileNavOpen(false);
+    setPage("login");
+    setAuthSession(null);
     setPin("");
-    setPage("sell");
+    setLoginError("");
+    setCustomers(defaultCustomers);
+    setProducts(defaultProducts);
+    setDraftPrices(buildDraftPrices(defaultProducts));
+    setOrders([]);
+    setOrderLineItems({});
+    setSelectedCustomer(GENERAL_CUSTOMER_ID);
+    try {
+      await endSellerSession();
+    } catch (error) {
+      markSyncError(error);
+    }
   }
 
   function addSeller() {
+    if (authSession?.role !== "Admin") {
+      setLoginError("เฉพาะ Admin เท่านั้นที่จัดการผู้ขายได้");
+      return;
+    }
     if (!newSellerName.trim() || !newSellerPin.trim()) {
       setLoginError("กรุณากรอกชื่อและรหัสของผู้ขายใหม่ให้ครบ");
       return;
@@ -1132,8 +1407,8 @@ export default function PorkPOSFrontend() {
       name: newSellerName.trim(),
       role: "Seller",
       todayOrders: 0,
-      pin: newSellerPin.trim(),
     };
+    const sellerPinForSave = newSellerPin.trim();
 
     setSellers((current) => [...current, newSeller]);
     setSelectedSeller(newSeller.id);
@@ -1141,10 +1416,14 @@ export default function PorkPOSFrontend() {
     setNewSellerPin("");
     setShowAddSellerModal(false);
     setLoginError("");
-    runSheetSync(() => upsertSheetSeller({ ...newSeller, active: true }));
+    runSheetSync(() => upsertSheetSeller({ ...newSeller, pin: sellerPinForSave, active: true }));
   }
 
   function deleteSeller(sellerId) {
+    if (authSession?.role !== "Admin") {
+      setLoginError("เฉพาะ Admin เท่านั้นที่จัดการผู้ขายได้");
+      return;
+    }
     if (sellers.length <= 1) {
       setLoginError("ต้องมีผู้ขายอย่างน้อย 1 คน");
       return;
@@ -1173,6 +1452,10 @@ export default function PorkPOSFrontend() {
   }
 
   function updateSeller() {
+    if (authSession?.role !== "Admin") {
+      setLoginError("เฉพาะ Admin เท่านั้นที่จัดการผู้ขายได้");
+      return;
+    }
     const nameInput = document.getElementById("edit-seller-name");
     const pinInput = document.getElementById("edit-seller-pin");
 
@@ -1185,12 +1468,12 @@ export default function PorkPOSFrontend() {
     }
 
     const updatedSeller = sellers.find((seller) => seller.id === editingSellerId);
-    const nextSeller = updatedSeller ? { ...updatedSeller, name: nextName, pin: nextPin } : null;
+    const nextSeller = updatedSeller ? { ...updatedSeller, name: nextName } : null;
 
     setSellers((current) =>
       current.map((seller) =>
         seller.id === editingSellerId
-          ? { ...seller, name: nextName, pin: nextPin }
+          ? { ...seller, name: nextName }
           : seller
       )
     );
@@ -1201,7 +1484,7 @@ export default function PorkPOSFrontend() {
     setLoginError("");
 
     if (nextSeller) {
-      runSheetSync(() => upsertSheetSeller({ ...nextSeller, active: true }));
+      runSheetSync(() => upsertSheetSeller({ ...nextSeller, pin: nextPin, active: true }));
     }
   }
 
@@ -1299,6 +1582,10 @@ export default function PorkPOSFrontend() {
   }
 
   function deleteRegularCustomer(customerId) {
+    if (!canDeleteCustomers) {
+      setProfileError("เฉพาะ Manager หรือ Admin เท่านั้นที่ลบลูกค้าได้");
+      return;
+    }
     if (customerId === GENERAL_CUSTOMER_ID) {
       return;
     }
@@ -1380,11 +1667,18 @@ export default function PorkPOSFrontend() {
     const selectedOrderDate = makeDateWithCurrentTime(checkoutDate);
     const now = selectedOrderDate.toISOString();
     const nextOrderId = getNextOrderId(orders, selectedOrderDate);
+    const syncClientId = `LOCAL-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
     const newOrder = {
       orderId: nextOrderId,
+      syncClientId,
+      clientRequestId: syncClientId,
+      sheetSyncStatus: sheetsEnabled ? "pending" : "synced",
+      sheetSyncError: "",
       time: "ตอนนี้",
+      sellerId: authSession?.sellerId || activeSeller.id,
       seller: activeSeller.name,
+      customerId: activeCustomer.id,
       customerName: activeCustomer.name,
       phone: "",
       total: netTotal,
@@ -1404,29 +1698,17 @@ export default function PorkPOSFrontend() {
       })),
     };
     setSyncStatus((current) => ({ ...current, loading: sheetsEnabled, error: "" }));
-    try {
-      if (customerProfileDirty && canAutoUpdateCustomerProfile) {
-        await persistCustomerProfileFromLines(orderLineItems, { force: true });
-      }
+    const shouldSyncCustomerProfileAfterOrder = customerProfileDirty && canAutoUpdateCustomerProfile;
+    const customerProfileLinesSnapshot = shouldSyncCustomerProfileAfterOrder ? orderLineItems : null;
+    if (shouldSyncCustomerProfileAfterOrder) clearCustomerProfileSyncTimer();
 
-      let persistedOrder = newOrder;
-      if (sheetsEnabled) {
-        const result = await createSheetOrder(newOrder);
-        persistedOrder = {
-          ...newOrder,
-          orderId: result.orderId,
-          updatedAt: result.updatedAt || newOrder.updatedAt,
-        };
-        markSynced();
-      }
-      setOrders((current) => [persistedOrder, ...current]);
-      setPage("orders");
-    } catch (error) {
-      markSyncError(error);
-    } finally {
-      saveOrderBusyRef.current = false;
-      setSaveOrderBusy(false);
-    }
+    setOrders((current) => [newOrder, ...current]);
+    setSelectedOrderDate(getOrderDateKey(newOrder));
+    setPage("orders");
+    saveOrderBusyRef.current = false;
+    setSaveOrderBusy(false);
+
+    syncOrderToSheet(newOrder, { syncProfileLinesSnapshot: customerProfileLinesSnapshot });
   }
 
   function goToFreshSale() {
@@ -1514,49 +1796,165 @@ export default function PorkPOSFrontend() {
 
   function printReceipt(orderId) {
     const memo = syncCheckoutMemoFromInputs();
+    setReceiptError("");
     showReceiptSnapshot(buildCheckoutReceipt(orderId, memo));
     window.setTimeout(() => window.print(), 0);
   }
 
   function printSavedReceipt(order) {
+    setReceiptError("");
     showReceiptSnapshot(buildSavedOrderReceipt(order));
     window.setTimeout(() => window.print(), 0);
   }
 
   async function exportReceiptPdfFromSnapshot(receipt) {
-    showReceiptSnapshot(receipt);
-    await new Promise((resolve) => window.setTimeout(resolve, 50));
-
-    const receiptElement = receiptRef.current;
-    if (!receiptElement || receiptBusy) return;
-
+    if (receiptBusyRef.current) return;
+    receiptBusyRef.current = true;
     setReceiptBusy(true);
+    setReceiptError("");
+    let exportStage = "PDF-01";
+    let receiptElement = null;
 
     try {
+      if (!receipt || !Array.isArray(receipt.items) || !receipt.orderId) {
+        throw makeReceiptPdfError("PDF-01", "ข้อมูลเลขบิลหรือรายการสินค้าไม่ครบ");
+      }
+
+      showReceiptSnapshot(receipt);
+      await nextBrowserPaint();
+      await nextBrowserPaint();
+
+      exportStage = "PDF-02";
+      receiptElement = receiptRef.current;
+      if (!receiptElement) {
+        throw makeReceiptPdfError("PDF-02");
+      }
+
+      receiptElement.dataset.pdfCapturing = "true";
+      await nextBrowserPaint();
+
+      const receiptPaper = receiptElement.querySelector(".receipt-paper");
+      if (!receiptPaper) {
+        throw makeReceiptPdfError("PDF-02", "ไม่พบเนื้อหาใบเสร็จในพื้นที่สร้าง PDF");
+      }
+
+      exportStage = "PDF-03";
+      const fontsReady = await waitForReceiptFonts();
+      if (!fontsReady) {
+        console.warn("[ReceiptPDF][PDF-03] โหลดฟอนต์เกิน 5 วินาที จึงใช้ฟอนต์สำรอง");
+      }
+      await waitForReceiptImages(receiptPaper);
+      await nextBrowserPaint();
+
+      const receiptRect = receiptPaper.getBoundingClientRect();
+      const captureWidth = Math.ceil(Math.max(receiptPaper.scrollWidth, receiptRect.width));
+      const captureHeight = Math.ceil(Math.max(receiptPaper.scrollHeight, receiptRect.height));
+      const computedStyle = window.getComputedStyle(receiptPaper);
+      if (
+        captureWidth < 1 ||
+        captureHeight < 1 ||
+        computedStyle.display === "none" ||
+        computedStyle.visibility === "hidden"
+      ) {
+        throw makeReceiptPdfError(
+          "PDF-02",
+          `พื้นที่บิลไม่พร้อม (${captureWidth}x${captureHeight}, ${computedStyle.display}/${computedStyle.visibility})`
+        );
+      }
+
+      exportStage = "PDF-04";
       const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
         import("html2canvas"),
         import("jspdf"),
       ]);
 
-      await new Promise((resolve) => window.setTimeout(resolve, 50));
-
-      const canvas = await html2canvas(receiptElement, {
+      const captureScale = Math.max(
+        1,
+        Math.min(2, Math.sqrt(PDF_EXPORT_MAX_CANVAS_PIXELS / (captureWidth * captureHeight)))
+      );
+      const canvas = await html2canvas(receiptPaper, {
         backgroundColor: "#ffffff",
-        scale: 2,
+        scale: captureScale,
         useCORS: true,
+        allowTaint: false,
+        logging: false,
+        width: captureWidth,
+        height: captureHeight,
+        windowWidth: Math.max(document.documentElement.clientWidth, captureWidth),
+        windowHeight: Math.max(document.documentElement.clientHeight, captureHeight),
+        scrollX: 0,
+        scrollY: -window.scrollY,
+        onclone: (clonedDocument) => {
+          const clonedRoot = clonedDocument.querySelector('[data-receipt-pdf-root="true"]');
+          if (clonedRoot) {
+            clonedRoot.style.position = "absolute";
+            clonedRoot.style.left = "0";
+            clonedRoot.style.top = "0";
+            clonedRoot.style.zIndex = "1";
+            clonedRoot.style.visibility = "visible";
+            clonedRoot.style.opacity = "1";
+            clonedRoot.style.transform = "none";
+          }
+        },
       });
-      const imageData = canvas.toDataURL("image/png");
+      if (!canvas.width || !canvas.height) {
+        throw makeReceiptPdfError("PDF-04", "Canvas ของใบเสร็จไม่มีข้อมูล");
+      }
+
+      exportStage = "PDF-05";
+      let imageData = "";
+      try {
+        imageData = canvas.toDataURL("image/png");
+      } catch (error) {
+        throw makeReceiptPdfError("PDF-05", error?.message || "Canvas ถูก browser ปฏิเสธการแปลงเป็นรูป", error);
+      }
+      if (!imageData.startsWith("data:image/png")) {
+        throw makeReceiptPdfError("PDF-05", "ข้อมูลรูปภาพใบเสร็จไม่ถูกต้อง");
+      }
+
+      exportStage = "PDF-06";
       const pdf = new jsPDF({
         orientation: "portrait",
         unit: "mm",
         format: "a4",
+        compress: true,
       });
       const pageWidth = pdf.internal.pageSize.getWidth();
       const pageHeight = pdf.internal.pageSize.getHeight();
-      pdf.addImage(imageData, "PNG", 0, 0, pageWidth, pageHeight);
+      const imageHeight = (canvas.height * pageWidth) / canvas.width;
+      const pageCount = Math.max(
+        1,
+        Math.ceil((imageHeight - PDF_PAGE_OVERFLOW_TOLERANCE_MM) / pageHeight)
+      );
 
-      pdf.save(`${receipt.orderId}.pdf`);
+      for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
+        if (pageIndex > 0) pdf.addPage("a4", "portrait");
+        pdf.addImage(
+          imageData,
+          "PNG",
+          0,
+          -(pageHeight * pageIndex),
+          pageWidth,
+          imageHeight,
+          "receipt-image",
+          "FAST"
+        );
+      }
+
+      const pdfBlob = pdf.output("blob");
+      downloadPdfBlob(pdfBlob, sanitizePdfFileName(receipt.orderId));
+    } catch (error) {
+      const errorMessage = formatReceiptPdfError(error, exportStage);
+      console.error("[ReceiptPDF]", {
+        stage: exportStage,
+        message: errorMessage,
+        error,
+        orderId: receipt?.orderId || "",
+      });
+      setReceiptError(errorMessage);
     } finally {
+      if (receiptElement) delete receiptElement.dataset.pdfCapturing;
+      receiptBusyRef.current = false;
       setReceiptBusy(false);
     }
   }
@@ -1737,7 +2135,12 @@ export default function PorkPOSFrontend() {
     if (!receipt) return null;
 
     return (
-      <div ref={receiptRef} className="receipt-print-surface" aria-hidden="true">
+      <div
+        ref={receiptRef}
+        className="receipt-print-surface"
+        data-receipt-pdf-root="true"
+        aria-hidden="true"
+      >
         <PrintableReceipt receipt={receipt} />
       </div>
     );
@@ -1745,6 +2148,20 @@ export default function PorkPOSFrontend() {
 
   function StatusBadge({ value, compact = false }) {
     return <span className={`inline-flex rounded-full ${compact ? "px-2 py-0.5 text-[9px] lg:px-3 lg:py-1 lg:text-xs" : "px-2.5 py-0.5 text-[10px] lg:px-3 lg:py-1 lg:text-xs"} font-extrabold ${statusStyle[value] || "bg-gray-100 text-gray-600"}`}>{statusLabel[value] || value}</span>;
+  }
+
+  function isOrderSynced(order) {
+    return !order.sheetSyncStatus || order.sheetSyncStatus === "synced";
+  }
+
+  function OrderSyncBadge({ order }) {
+    if (!order.sheetSyncStatus || order.sheetSyncStatus === "synced") return null;
+    const failed = order.sheetSyncStatus === "failed";
+    return (
+      <span className={`inline-flex rounded-full px-2 py-0.5 text-[9px] font-extrabold lg:px-3 lg:py-1 lg:text-xs ${failed ? "bg-[#F8ECEB] text-[#B94A43]" : "bg-[#EFF6FF] text-[#2563EB]"}`}>
+        {failed ? "ซิงก์ไม่สำเร็จ" : "กำลังซิงก์..."}
+      </span>
+    );
   }
 
   function renderOrderLineEditor(product) {
@@ -2135,7 +2552,7 @@ export default function PorkPOSFrontend() {
   }
 
   function AppHeader() {
-    const showAuthenticatedNav = page !== "login";
+    const showAuthenticatedNav = Boolean(authSession) && page !== "login";
 
     return (
       <>
@@ -2188,7 +2605,7 @@ export default function PorkPOSFrontend() {
                             : "Sheets: ready"}
                     </div>
                   )}
-                  <button onClick={() => setPage("login")} className="rounded-full border border-[#E5E5E5] px-3 py-1.5 text-[10px] font-black uppercase text-[#555] hover:border-[#96342F] hover:text-[#96342F] lg:px-4 lg:py-2 lg:text-[11px]">
+                  <button onClick={handleSellerLogout} className="rounded-full border border-[#E5E5E5] px-3 py-1.5 text-[10px] font-black uppercase text-[#555] hover:border-[#96342F] hover:text-[#96342F] lg:px-4 lg:py-2 lg:text-[11px]">
                     Switch
                   </button>
                 </div>
@@ -2242,7 +2659,9 @@ export default function PorkPOSFrontend() {
         }}
         loginError={loginError}
         onLogin={handleSellerLogin}
+        loginBusy={loginBusy}
         activeSeller={activeSeller}
+        canManageSellers={authSession?.role === "Admin"}
         syncStatus={syncStatus}
         addModal={{
           open: showAddSellerModal,
@@ -2346,7 +2765,7 @@ export default function PorkPOSFrontend() {
                             {customer.address && <p className="mt-1 line-clamp-2 text-xs text-[#777]">{customer.address}</p>}
                             {customer.note && <p className="mt-1 line-clamp-2 text-xs text-[#999]">{customer.note}</p>}
                           </div>
-                          {!customer.systemProfile && (
+                          {!customer.systemProfile && canDeleteCustomers && (
                             <div className="flex shrink-0 items-center gap-1">
                               <button
                                 type="button"
@@ -2777,6 +3196,7 @@ export default function PorkPOSFrontend() {
         onExportPdf={() => exportReceiptPdf(orderId)}
         onPrint={() => printReceipt(orderId)}
         receiptBusy={receiptBusy}
+        receiptError={receiptError}
       />
     );
   }
@@ -2795,6 +3215,11 @@ export default function PorkPOSFrontend() {
           </Button>
         </div>
         <ReceiptSurface receipt={receiptSnapshot} />
+        {receiptError && (
+          <p className="mb-3 rounded-xl border border-[#D9AAA6] bg-[#F8ECEB] px-3 py-2 text-xs font-bold text-[#B94A43] lg:rounded-2xl lg:px-4 lg:py-3 lg:text-sm">
+            PDF: {receiptError}
+          </p>
+        )}
 
         <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[380px_minmax(0,1fr)] lg:gap-6 xl:grid-cols-[390px_minmax(0,1fr)]">
           <Card className="w-full self-start rounded-xl border bg-white shadow-sm lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:w-[380px] lg:overflow-y-auto lg:rounded-3xl lg:overscroll-contain xl:w-[390px]">
@@ -2898,12 +3323,17 @@ export default function PorkPOSFrontend() {
               </Card>
             ) : (
               <div className="grid gap-2 lg:grid-cols-2 lg:gap-4">
-                {filteredOrders.map((order) => (
-                  <Card key={order.orderId} className="rounded-xl border bg-white shadow-sm lg:rounded-3xl">
+                {filteredOrders.map((order) => {
+                  const orderSynced = isOrderSynced(order);
+                  return (
+                  <Card key={order.syncClientId || order.orderId} className={`rounded-xl border bg-white shadow-sm lg:rounded-3xl ${order.sheetSyncStatus === "failed" ? "border-[#D9AAA6]" : ""}`}>
                     <CardContent className="p-3 lg:p-5">
                       <div className="mb-2 flex items-start justify-between gap-2 lg:mb-4 lg:gap-3">
                         <div>
-                          <h3 className="text-sm font-black lg:text-xl">{order.orderId}</h3>
+                          <div className="flex flex-wrap items-center gap-1.5 lg:gap-2">
+                            <h3 className="text-sm font-black lg:text-xl">{order.orderId}</h3>
+                            <OrderSyncBadge order={order} />
+                          </div>
                           <p className="mt-0.5 text-[10px] text-[#777] lg:mt-1 lg:text-sm">{order.customerName} · {order.time} · {order.seller}</p>
                         </div>
                         <div className="text-right">
@@ -2912,10 +3342,23 @@ export default function PorkPOSFrontend() {
                         </div>
                       </div>
                       <div className="mb-2 flex flex-wrap gap-1.5 lg:mb-4 lg:gap-2"><StatusBadge value={order.paymentStatus} compact /><StatusBadge value={order.deliveryStatus} compact /></div>
+                      {order.sheetSyncStatus === "pending" && (
+                        <p className="mb-2 rounded-lg bg-[#EFF6FF] px-2 py-1.5 text-[10px] font-bold text-[#2563EB] lg:mb-3 lg:rounded-xl lg:px-3 lg:py-2 lg:text-xs">
+                          กำลังบันทึกบิลลง Google Sheets...
+                        </p>
+                      )}
+                      {order.sheetSyncStatus === "failed" && (
+                        <div className="mb-2 rounded-lg bg-[#F8ECEB] px-2 py-1.5 text-[10px] font-bold text-[#B94A43] lg:mb-3 lg:rounded-xl lg:px-3 lg:py-2 lg:text-xs">
+                          <p>บันทึกลง Google Sheets ไม่สำเร็จ: {order.sheetSyncError || "ไม่ทราบสาเหตุ"}</p>
+                          <Button onClick={() => retrySyncOrder(order.orderId)} className="mt-2 h-7 rounded-lg bg-[#96342F] px-2 text-[10px] font-black hover:bg-[#742622] lg:h-9 lg:rounded-xl lg:px-3 lg:text-xs">
+                            ลองบันทึกอีกครั้ง
+                          </Button>
+                        </div>
+                      )}
                       {(order.paymentStatus === "unpaid" || order.deliveryStatus === "pending") && (
                         <div className="mb-2 flex flex-wrap gap-1.5 sm:gap-2">
-                          {order.paymentStatus === "unpaid" && <Button onClick={() => markPaid(order.orderId)} className="h-7 rounded-lg bg-[#22C55E] px-2 text-[10px] font-bold hover:bg-[#16A34A] lg:h-10 lg:rounded-xl lg:px-3 lg:text-sm"><CheckCircle2 size={12} className="mr-1 lg:mr-1.5 lg:h-[15px] lg:w-[15px]" />ติ๊กจ่ายแล้ว</Button>}
-                          {order.deliveryStatus === "pending" && <Button onClick={() => markDelivered(order.orderId)} className="h-7 rounded-lg bg-[#F59E0B] px-2 text-[10px] font-bold hover:bg-[#D97706] lg:h-10 lg:rounded-xl lg:px-3 lg:text-sm"><Truck size={12} className="mr-1 lg:mr-1.5 lg:h-[15px] lg:w-[15px]" />ติ๊กส่งแล้ว</Button>}
+                          {order.paymentStatus === "unpaid" && <Button onClick={() => markPaid(order.orderId)} disabled={!orderSynced} className="h-7 rounded-lg bg-[#22C55E] px-2 text-[10px] font-bold hover:bg-[#16A34A] disabled:opacity-45 lg:h-10 lg:rounded-xl lg:px-3 lg:text-sm"><CheckCircle2 size={12} className="mr-1 lg:mr-1.5 lg:h-[15px] lg:w-[15px]" />ติ๊กจ่ายแล้ว</Button>}
+                          {order.deliveryStatus === "pending" && <Button onClick={() => markDelivered(order.orderId)} disabled={!orderSynced} className="h-7 rounded-lg bg-[#F59E0B] px-2 text-[10px] font-bold hover:bg-[#D97706] disabled:opacity-45 lg:h-10 lg:rounded-xl lg:px-3 lg:text-sm"><Truck size={12} className="mr-1 lg:mr-1.5 lg:h-[15px] lg:w-[15px]" />ติ๊กส่งแล้ว</Button>}
                         </div>
                       )}
                       <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
@@ -2925,7 +3368,8 @@ export default function PorkPOSFrontend() {
                       </div>
                     </CardContent>
                   </Card>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -2939,6 +3383,7 @@ export default function PorkPOSFrontend() {
           const modalSubtotal = modalItems.reduce((sum, item) => sum + Number(item.amount || 0), 0);
           const modalTotal = Math.floor(modalSubtotal);
           const modalRoundingAmount = modalSubtotal - modalTotal;
+          const viewingOrderSynced = isOrderSynced(viewingOrder);
 
           return (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-2 py-2 sm:px-4 sm:py-6">
@@ -2947,7 +3392,10 @@ export default function PorkPOSFrontend() {
                   <div className="mb-3 flex items-start justify-between gap-2 sm:mb-5 sm:gap-3">
                     <div>
                       <p className="text-[9px] font-black uppercase tracking-[0.2em] text-[#96342F] sm:text-xs sm:tracking-[0.25em]">Saved Order</p>
-                      <h3 className="mt-0.5 text-lg font-black sm:mt-1 sm:text-3xl">{viewingOrder.orderId}</h3>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 sm:mt-1">
+                        <h3 className="text-lg font-black sm:text-3xl">{viewingOrder.orderId}</h3>
+                        <OrderSyncBadge order={viewingOrder} />
+                      </div>
                       <p className="mt-0.5 text-[10px] text-[#777] sm:mt-1 sm:text-sm">{viewingOrder.customerName} · {viewingOrder.time} · ผู้ขาย {viewingOrder.seller}</p>
                     </div>
                     <button onClick={closeSavedOrder} className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F7F7] text-[#777] sm:h-10 sm:w-10">
@@ -3050,11 +3498,24 @@ export default function PorkPOSFrontend() {
                         </div>
                         <div className="col-span-2 flex flex-wrap gap-1.5 sm:gap-2"><StatusBadge value={viewingOrder.paymentStatus} compact /><StatusBadge value={viewingOrder.deliveryStatus} compact /></div>
                       </div>
+                      {!viewingOrderSynced && (
+                        <p className="mt-3 rounded-xl bg-[#EFF6FF] px-3 py-2 text-xs font-bold text-[#2563EB]">
+                          บิลนี้ยังไม่ซิงก์สำเร็จ แก้ไขสถานะ/รายการได้หลังบันทึกลง Google Sheets แล้ว
+                        </p>
+                      )}
 
                       <div className="mt-3 grid gap-2 sm:mt-6 sm:gap-3">
+                        {viewingOrder.sheetSyncStatus === "failed" && (
+                          <Button
+                            onClick={() => retrySyncOrder(viewingOrder.orderId)}
+                            className="h-9 rounded-lg bg-[#96342F] text-xs font-black hover:bg-[#742622] lg:h-12 lg:rounded-2xl lg:text-sm"
+                          >
+                            ลองบันทึกลงชีทอีกครั้ง
+                          </Button>
+                        )}
                         <Button
                           onClick={() => updateSavedOrder(viewingOrder.orderId)}
-                          disabled={updatingOrderId === viewingOrder.orderId}
+                          disabled={updatingOrderId === viewingOrder.orderId || !viewingOrderSynced}
                           className="h-9 rounded-lg bg-[#96342F] text-xs font-black hover:bg-[#742622] disabled:opacity-60 lg:h-12 lg:rounded-2xl lg:text-sm"
                         >
                           {updatingOrderId === viewingOrder.orderId ? "กำลังบันทึกลงชีท..." : "บันทึกแก้ไขบิล"}
@@ -3074,6 +3535,11 @@ export default function PorkPOSFrontend() {
                             ดาวน์โหลด
                           </Button>
                         </div>
+                        {receiptError && (
+                          <p className="rounded-xl border border-[#D9AAA6] bg-[#F8ECEB] px-3 py-2 text-xs font-bold text-[#B94A43]">
+                            PDF: {receiptError}
+                          </p>
+                        )}
                         <Button onClick={closeSavedOrder} variant="outline" className="h-9 rounded-lg text-xs font-black lg:h-12 lg:rounded-2xl lg:text-sm">
                           ปิด
                         </Button>
@@ -3090,6 +3556,7 @@ export default function PorkPOSFrontend() {
   }
 
   if (page === "prices") {
+    if (!canManagePrices) return null;
     return (
       <PricesPage
         appShellProps={appShellProps}

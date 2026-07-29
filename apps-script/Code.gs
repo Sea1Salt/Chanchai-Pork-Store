@@ -1,16 +1,40 @@
 const SPREADSHEET_ID = "1kfGZhaoCX6SjoILRo9EQwxuJXv8lCNohQ9FmWDitJrk";
 const APP_TOKEN_PROPERTY = "PORK_POS_APP_TOKEN";
+const PIN_PEPPER_PROPERTY = "PORK_POS_PIN_PEPPER";
 const LOCK_TIMEOUT_MS = 30000;
 const MAX_TEXT_LENGTH = 500;
+const MAX_ACTION_LENGTH = 64;
+
+const API_ACTIONS = {
+  getLoginSellers: true,
+  loginSeller: true,
+  getInitialData: true,
+  createOrder: true,
+  updateOrder: true,
+  updateOrderStatus: true,
+  upsertCustomer: true,
+  upsertSeller: true,
+  deleteCustomer: true,
+  deleteSeller: true,
+  updateProductPrice: true,
+};
+
+const READ_ONLY_ACTIONS = {
+  getLoginSellers: true,
+  getInitialData: true,
+};
 
 const SHEETS = {
-  Sellers: ["id", "name", "role", "todayOrders", "pin", "active"],
+  Sellers: ["id", "name", "role", "todayOrders", "pin", "pinHash", "pinSalt", "active"],
   Customers: ["id", "name", "address", "note", "active", "customPrices", "savedProducts"],
   Products: ["id", "name", "price", "imageKey", "active"],
   Orders: [
     "orderId",
+    "clientRequestId",
     "time",
+    "sellerId",
     "seller",
+    "customerId",
     "customerName",
     "phone",
     "total",
@@ -82,9 +106,9 @@ const PRODUCT_CATALOG = [
 
 const STARTER_ROWS = {
   Sellers: [
-    ["S001", "พี่ A", "Seller", 18, "1234", true],
-    ["S002", "พี่ B", "Seller", 12, "5678", true],
-    ["S003", "Admin", "Admin", 31, "0000", true],
+    ["S001", "พี่ A", "Seller", 18, "1234", "", "", true],
+    ["S002", "พี่ B", "Seller", 12, "5678", "", "", true],
+    ["S003", "Admin", "Admin", 31, "0000", "", "", true],
   ],
   Customers: [
     ["C001", "คุณแดง", "ตลาดเช้า ซอย 4", "ส่งช่วงเย็น", true, "{}"],
@@ -143,6 +167,35 @@ function cleanupTestData() {
   });
   audit_("cleanupTestData", true, "maintenance", "TST-", "OK");
   return { ok: true, removed };
+}
+
+function migrateSellerPins() {
+  const result = withScriptLock_(() => {
+    const sheet = getSheet_("Sellers");
+    ensureSheetHeaders_("Sellers", sheet);
+    const sellers = readObjects_("Sellers");
+    let migrated = 0;
+
+    sellers.forEach((seller) => {
+      const legacyPin = String(seller.pin || "");
+      if (!legacyPin || seller.pinHash) return;
+      if (!/^\d{4,12}$/.test(legacyPin)) {
+        throw apiError_("INVALID_PIN", `Invalid PIN for seller ${seller.id}.`);
+      }
+      const credentials = createSellerPinCredentials_(legacyPin);
+      upsertRow_("Sellers", "id", {
+        id: seller.id,
+        pin: "",
+        pinHash: credentials.pinHash,
+        pinSalt: credentials.pinSalt,
+      });
+      migrated += 1;
+    });
+
+    return { ok: true, entityType: "maintenance", id: "Sellers", migrated };
+  });
+  audit_("migrateSellerPins", true, "maintenance", "Sellers", "OK");
+  return result;
 }
 
 function migrateDatabase() {
@@ -254,6 +307,13 @@ function setAppToken() {
   return token;
 }
 
+function setPinPepper() {
+  const pepper = Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, "");
+  PropertiesService.getScriptProperties().setProperty(PIN_PEPPER_PROPERTY, pepper);
+  Logger.log("PIN pepper is configured. Do not rotate it after migrating seller PINs.");
+  return { ok: true };
+}
+
 function doGet(event) {
   return handleRequest_(event);
 }
@@ -264,46 +324,107 @@ function doPost(event) {
 
 function handleRequest_(event) {
   let action = "";
+  let authorized = false;
   const startedAt = Date.now();
   try {
     const payload = parsePayload_(event);
-    action = payload.action || (event.parameter && event.parameter.action);
     assertAuthorized_(payload, event);
+    authorized = true;
+    action = normalizeAction_(payload.action || (event.parameter && event.parameter.action));
     const result = dispatchAction_(action, payload);
-    if (action !== "getInitialData") {
+    if (!READ_ONLY_ACTIONS[action] && action !== "loginSeller") {
       audit_(action, result.ok !== false, result.entityType || "", result.id || result.orderId || "", result.code || "OK");
     }
     return json_({ ...result, durationMs: Date.now() - startedAt });
   } catch (error) {
-    if (action) audit_(action, false, "", "", error.code || "ERROR");
-    return json_({ ok: false, code: error.code || "ERROR", error: error.message, durationMs: Date.now() - startedAt });
+    if (authorized && action && API_ACTIONS[action] && !READ_ONLY_ACTIONS[action]) {
+      audit_(action, false, "", "", error.code || "ERROR");
+    }
+    const code = error.code || "ERROR";
+    return json_({
+      ok: false,
+      code,
+      error: getPublicErrorMessage_(error),
+      durationMs: Date.now() - startedAt,
+    });
   }
 }
 
 function dispatchAction_(action, payload) {
+  if (!API_ACTIONS[action]) throw apiError_("UNKNOWN_ACTION", "Unknown action.");
+  if (action === "getLoginSellers") return getLoginSellers_();
+  if (action === "loginSeller") return loginSeller_(payload);
   if (action === "getInitialData") return getInitialData_();
   if (action === "createOrder") return createOrder_(payload.order);
   if (action === "updateOrder") return updateOrder_(payload.order);
   if (action === "updateOrderStatus") return updateOrderStatus_(payload);
-  if (action === "deleteOrder") return deleteOrder_(payload.orderId);
   if (action === "upsertCustomer") return mutateRow_("Customers", "id", validateCustomer_(payload.customer));
   if (action === "upsertSeller") return mutateRow_("Sellers", "id", validateSeller_(payload.seller));
   if (action === "deleteCustomer") return mutateDelete_("Customers", "id", payload.id);
   if (action === "deleteSeller") return mutateDelete_("Sellers", "id", payload.id);
   if (action === "updateProductPrice") return updateProductPrice_(payload);
-  throw apiError_("UNKNOWN_ACTION", `Unknown action: ${action || "-"}`);
+  throw apiError_("UNKNOWN_ACTION", "Unknown action.");
 }
 
-function getInitialData_() {
-  const sellers = readObjects_("Sellers").filter((row) => isActive_(row));
-  const customers = readObjects_("Customers").filter((row) => isActive_(row));
-  const products = readObjects_("Products").filter((row) => isActive_(row));
-  const orderItems = readObjects_("OrderItems");
+function getLoginSellers_() {
+  const spreadsheet = getSpreadsheet_();
+  const sellers = readObjectsFromSpreadsheet_(spreadsheet, "Sellers")
+    .filter((row) => isActive_(row))
+    .map(toPublicSeller_);
+  return { ok: true, sellers };
+}
 
-  const orders = readObjects_("Orders")
+function loginSeller_(payload) {
+  const sellerId = validateId_(payload.sellerId, "sellerId");
+  const pin = String(payload.pin || "");
+  if (!/^\d{4,12}$/.test(pin)) {
+    throw apiError_("INVALID_CREDENTIALS", "Seller or PIN is incorrect.");
+  }
+
+  const spreadsheet = getSpreadsheet_();
+  const activeSellers = readObjectsFromSpreadsheet_(spreadsheet, "Sellers")
+    .filter((row) => isActive_(row));
+  const seller = activeSellers
+    .find((row) => String(row.id) === sellerId);
+  if (!seller || !verifySellerPin_(seller, pin)) {
+    throw apiError_("INVALID_CREDENTIALS", "Seller or PIN is incorrect.");
+  }
+
+  return {
+    ok: true,
+    seller: toPublicSeller_(seller),
+    initialData: getInitialData_(spreadsheet, activeSellers),
+  };
+}
+
+function toPublicSeller_(seller) {
+  return {
+    id: String(seller.id || ""),
+    name: String(seller.name || ""),
+    role: String(seller.role || "Seller"),
+    todayOrders: Math.max(0, Number(seller.todayOrders || 0)),
+  };
+}
+
+function getInitialData_(spreadsheet, sellerRows) {
+  const database = spreadsheet || getSpreadsheet_();
+  const sellers = (sellerRows || readObjectsFromSpreadsheet_(database, "Sellers"))
+    .filter((row) => isActive_(row))
+    .map(toPublicSeller_);
+  const customers = readObjectsFromSpreadsheet_(database, "Customers").filter((row) => isActive_(row));
+  const products = readObjectsFromSpreadsheet_(database, "Products").filter((row) => isActive_(row));
+  const orderItems = readObjectsFromSpreadsheet_(database, "OrderItems");
+  const itemsByOrderId = orderItems.reduce((records, item) => {
+    const orderId = String(item.orderId || "");
+    if (!records[orderId]) records[orderId] = [];
+    records[orderId].push(item);
+    return records;
+  }, {});
+
+  const orders = readObjectsFromSpreadsheet_(database, "Orders")
     .map((order) => ({
       ...order,
-      items: orderItems.filter((item) => item.orderId === order.orderId),
+      items: itemsByOrderId[String(order.orderId || "")] || [],
     }))
     .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
 
@@ -318,6 +439,16 @@ function createOrder_(order) {
     const validated = validateOrder_(order, false);
     ensureSheetHeaders_("Orders", ordersSheet);
     ensureSheetHeaders_("OrderItems", orderItemsSheet);
+    const existingOrder = findOrderByClientRequestId_(ordersSheet, validated.clientRequestId);
+    if (existingOrder) {
+      return {
+        ok: true,
+        entityType: "order",
+        orderId: existingOrder.orderId,
+        updatedAt: existingOrder.updatedAt,
+        deduplicated: true,
+      };
+    }
     const orderId = generateOrderIdFromSheet_(validated.createdAt || new Date().toISOString(), ordersSheet);
     return appendNewOrderLocked_({ ...validated, orderId }, ordersSheet, orderItemsSheet);
   });
@@ -331,20 +462,25 @@ function updateOrder_(order) {
 }
 
 function saveOrderWithItemsLocked_(order, expectedUpdatedAt) {
-  const normalizedItems = order.items;
+  const normalizedItems = normalizeOrderItemsFromCatalog_(order.items);
   const calculatedTotal = Math.floor(
     normalizedItems.reduce((sum, item) => sum + item.amount, 0)
   );
   const existingOrder = readObjects_("Orders").find((row) => String(row.orderId) === String(order.orderId)) || {};
-  if (expectedUpdatedAt && existingOrder.updatedAt && String(existingOrder.updatedAt) !== String(expectedUpdatedAt)) {
-    throw apiError_("ORDER_CONFLICT", "Order was updated by another device. Reload before saving.");
-  }
+  assertVersion_(existingOrder, expectedUpdatedAt);
   const now = new Date().toISOString();
   const orderRow = {
     orderId: order.orderId,
+    clientRequestId: existingOrder.clientRequestId || order.clientRequestId || "",
     time: order.time ?? existingOrder.time ?? "",
-    seller: order.seller ?? existingOrder.seller ?? "",
-    customerName: order.customerName ?? existingOrder.customerName ?? "",
+    sellerId: existingOrder.sellerId || order.sellerId || "",
+    seller: existingOrder.seller || order.seller || "",
+    customerId: order.customerId || existingOrder.customerId || "GENERAL_CUSTOMER",
+    customerName: resolveCustomerName_(
+      order.customerId || existingOrder.customerId || "GENERAL_CUSTOMER",
+      order.customerName,
+      existingOrder.customerName
+    ),
     phone: order.phone ?? existingOrder.phone ?? "",
     total: calculatedTotal,
     paymentStatus: order.paymentStatus ?? existingOrder.paymentStatus ?? "",
@@ -361,16 +497,19 @@ function saveOrderWithItemsLocked_(order, expectedUpdatedAt) {
 }
 
 function appendNewOrderLocked_(order, ordersSheet, orderItemsSheet) {
-  const normalizedItems = order.items;
+  const normalizedItems = normalizeOrderItemsFromCatalog_(order.items);
   const calculatedTotal = Math.floor(
     normalizedItems.reduce((sum, item) => sum + item.amount, 0)
   );
   const now = new Date().toISOString();
   const orderRow = {
     orderId: order.orderId,
+    clientRequestId: order.clientRequestId,
     time: order.time ?? "",
+    sellerId: order.sellerId,
     seller: order.seller ?? "",
-    customerName: order.customerName ?? "",
+    customerId: order.customerId,
+    customerName: resolveCustomerName_(order.customerId, order.customerName, ""),
     phone: order.phone ?? "",
     total: calculatedTotal,
     paymentStatus: order.paymentStatus ?? "",
@@ -440,6 +579,57 @@ function updateOrderStatus_(payload) {
     upsertRow_("Orders", "orderId", { orderId, ...updates });
     return { ok: true, entityType: "order", orderId, updatedAt: updates.updatedAt };
   });
+}
+
+function findOrderByClientRequestId_(sheet, clientRequestId) {
+  if (!clientRequestId) return null;
+  const headers = SHEETS.Orders;
+  const values = sheet.getDataRange().getValues();
+  const requestIdIndex = headers.indexOf("clientRequestId");
+  if (requestIdIndex < 0) return null;
+  const row = values.find((value, index) =>
+    index > 0 && String(value[requestIdIndex] || "") === String(clientRequestId)
+  );
+  if (!row) return null;
+  return headers.reduce((record, header, index) => {
+    record[header] = row[index];
+    return record;
+  }, {});
+}
+
+function normalizeOrderItemsFromCatalog_(items) {
+  const productsById = readObjects_("Products")
+    .filter((product) => isActive_(product))
+    .reduce((records, product) => {
+      records[String(product.id)] = product;
+      return records;
+    }, {});
+
+  return items.map((item) => {
+    const product = productsById[item.productId];
+    if (!product) throw apiError_("PRODUCT_NOT_FOUND", "Product not found or inactive.");
+    const price = validateBoundedNumber_(item.price, "price", 0.01, 1000000);
+    const weight = validateBoundedNumber_(item.weight, "weight", 0.001, 100000);
+    const amount = Number((weight * price).toFixed(2));
+    return {
+      productId: item.productId,
+      name: sanitizeText_(product.name, 160),
+      amount,
+      weight,
+      price,
+    };
+  });
+}
+
+function resolveCustomerName_(customerId, fallbackName, existingName) {
+  if (!customerId || customerId === "GENERAL_CUSTOMER") {
+    return sanitizeText_(fallbackName || existingName || "ลูกค้าทั่วไป", 160);
+  }
+  const customer = readObjects_("Customers")
+    .filter((row) => isActive_(row))
+    .find((row) => String(row.id) === String(customerId));
+  if (!customer) throw apiError_("CUSTOMER_NOT_FOUND", "Customer not found or inactive.");
+  return sanitizeText_(customer.name, 160);
 }
 
 function deleteOrder_(orderId) {
@@ -570,7 +760,14 @@ function appendObject_(sheet, headers, data) {
 }
 
 function readObjects_(sheetName) {
-  const sheet = getSheet_(sheetName);
+  return readObjectsFromSpreadsheet_(getSpreadsheet_(), sheetName);
+}
+
+function readObjectsFromSpreadsheet_(spreadsheet, sheetName) {
+  return readObjectsFromSheet_(getSheetFromSpreadsheet_(spreadsheet, sheetName));
+}
+
+function readObjectsFromSheet_(sheet) {
   const values = sheet.getDataRange().getValues();
   if (values.length < 2) return [];
 
@@ -600,7 +797,20 @@ function assertAuthorized_(payload, event) {
   if (!configuredToken) throw apiError_("SERVER_NOT_CONFIGURED", "App token is not configured.");
 
   const token = payload.token || (event.parameter && event.parameter.token);
-  if (token !== configuredToken) throw apiError_("UNAUTHORIZED", "Unauthorized request.");
+  if (!secureEquals_(token, configuredToken)) throw apiError_("UNAUTHORIZED", "Unauthorized request.");
+}
+
+function normalizeAction_(value) {
+  const action = String(value || "").trim();
+  if (
+    !action ||
+    action.length > MAX_ACTION_LENGTH ||
+    !/^[A-Za-z][A-Za-z0-9]*$/.test(action) ||
+    !API_ACTIONS[action]
+  ) {
+    throw apiError_("UNKNOWN_ACTION", "Unknown action.");
+  }
+  return action;
 }
 
 function withScriptLock_(callback) {
@@ -654,9 +864,16 @@ function validateOrder_(order, requireId) {
   }
   const result = {
     orderId: requireId ? validateId_(order.orderId, "orderId") : "",
-    expectedUpdatedAt: order.expectedUpdatedAt || order.updatedAt || "",
+    clientRequestId: requireId
+      ? sanitizeText_(order.clientRequestId, 100)
+      : validateClientRequestId_(order.clientRequestId),
+    expectedUpdatedAt: requireId ? sanitizeRequiredText_(order.expectedUpdatedAt, "expectedUpdatedAt", 50) : "",
     time: sanitizeText_(order.time, 80),
-    seller: sanitizeText_(order.seller, 120),
+    sellerId: validateId_(order.sellerId, "sellerId"),
+    seller: sanitizeRequiredText_(order.seller, "seller", 120),
+    customerId: requireId && !order.customerId
+      ? ""
+      : validateId_(order.customerId || "GENERAL_CUSTOMER", "customerId"),
     customerName: sanitizeText_(order.customerName, 160),
     phone: sanitizeText_(order.phone, 40),
     paymentStatus: validateEnum_(order.paymentStatus, ["paid", "unpaid"], "paymentStatus"),
@@ -668,9 +885,9 @@ function validateOrder_(order, requireId) {
     items: order.items.map((item) => ({
       productId: validateId_(item.productId, "productId"),
       name: sanitizeText_(item.name, 160),
-      amount: validatePositiveNumber_(item.amount, "amount"),
-      weight: validatePositiveNumber_(item.weight, "weight"),
-      price: validatePositiveNumber_(item.price, "price"),
+      amount: validateBoundedNumber_(item.amount, "amount", 0.01, 100000000),
+      weight: validateBoundedNumber_(item.weight, "weight", 0.001, 100000),
+      price: validateBoundedNumber_(item.price, "price", 0.01, 1000000),
     })),
   };
   return result;
@@ -692,15 +909,73 @@ function validateCustomer_(customer) {
 
 function validateSeller_(seller) {
   if (!seller) throw apiError_("INVALID_SELLER", "Seller is required.");
+  const pin = String(seller.pin || "");
+  if (!/^\d{4,12}$/.test(pin)) {
+    throw apiError_("INVALID_PIN", "PIN must contain 4-12 digits.");
+  }
+  const credentials = createSellerPinCredentials_(pin);
   return {
     ...seller,
     id: validateId_(seller.id, "seller.id"),
     name: sanitizeRequiredText_(seller.name, "seller.name", 120),
-    role: sanitizeText_(seller.role || "Seller", 40),
-    pin: sanitizeText_(seller.pin, 20),
+    role: validateEnum_(seller.role || "Seller", ["Seller", "Manager", "Admin"], "seller.role"),
+    pin: "",
+    pinHash: credentials.pinHash,
+    pinSalt: credentials.pinSalt,
     todayOrders: Math.max(0, Number(seller.todayOrders || 0)),
     active: seller.active !== false,
   };
+}
+
+function createSellerPinCredentials_(pin) {
+  const pinSalt = Utilities.getUuid().replace(/-/g, "");
+  return {
+    pinSalt,
+    pinHash: hashSellerPin_(pin, pinSalt),
+  };
+}
+
+function verifySellerPin_(seller, pin) {
+  const pinHash = String(seller.pinHash || "");
+  const pinSalt = String(seller.pinSalt || "");
+  if (pinHash && pinSalt) {
+    return secureEquals_(pinHash, hashSellerPin_(pin, pinSalt));
+  }
+  return secureEquals_(String(seller.pin || ""), String(pin || ""));
+}
+
+function hashSellerPin_(pin, pinSalt) {
+  const pepper = getPinPepper_();
+  const bytes = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    `${pepper}:${pinSalt}:${pin}`,
+    Utilities.Charset.UTF_8
+  );
+  return bytes.map((byte) => {
+    const normalized = byte < 0 ? byte + 256 : byte;
+    return normalized.toString(16).padStart(2, "0");
+  }).join("");
+}
+
+function getPinPepper_() {
+  const properties = PropertiesService.getScriptProperties();
+  let pepper = properties.getProperty(PIN_PEPPER_PROPERTY);
+  if (!pepper) {
+    pepper = Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, "");
+    properties.setProperty(PIN_PEPPER_PROPERTY, pepper);
+  }
+  return pepper;
+}
+
+function secureEquals_(left, right) {
+  const leftText = String(left || "");
+  const rightText = String(right || "");
+  let mismatch = leftText.length ^ rightText.length;
+  const length = Math.max(leftText.length, rightText.length);
+  for (let index = 0; index < length; index += 1) {
+    mismatch |= (leftText.charCodeAt(index) || 0) ^ (rightText.charCodeAt(index) || 0);
+  }
+  return mismatch === 0;
 }
 
 function validateId_(value, field) {
@@ -725,6 +1000,22 @@ function validatePositiveNumber_(value, field, allowZero) {
   return number;
 }
 
+function validateBoundedNumber_(value, field, minimum, maximum) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < minimum || number > maximum) {
+    throw apiError_("INVALID_NUMBER", `Invalid ${field}.`);
+  }
+  return number;
+}
+
+function validateClientRequestId_(value) {
+  const requestId = String(value || "").trim();
+  if (!/^[A-Za-z0-9_-]{12,100}$/.test(requestId)) {
+    throw apiError_("INVALID_ID", "Invalid clientRequestId.");
+  }
+  return requestId;
+}
+
 function sanitizeRequiredText_(value, field, maxLength) {
   const text = sanitizeText_(value, maxLength);
   if (!text) throw apiError_("REQUIRED_FIELD", `Missing ${field}.`);
@@ -739,7 +1030,10 @@ function sanitizeText_(value, maxLength) {
 }
 
 function assertVersion_(current, expectedUpdatedAt) {
-  if (expectedUpdatedAt && current.updatedAt && String(current.updatedAt) !== String(expectedUpdatedAt)) {
+  if (!expectedUpdatedAt) {
+    throw apiError_("ORDER_VERSION_REQUIRED", "Order version is required.");
+  }
+  if (current.updatedAt && String(current.updatedAt) !== String(expectedUpdatedAt)) {
     throw apiError_("ORDER_CONFLICT", "Order was updated by another device. Reload before saving.");
   }
 }
@@ -750,13 +1044,51 @@ function apiError_(code, message) {
   return error;
 }
 
+function getPublicErrorMessage_(error) {
+  const publicCodes = {
+    UNKNOWN_ACTION: true,
+    UNAUTHORIZED: true,
+    SERVER_NOT_CONFIGURED: true,
+    INVALID_CREDENTIALS: true,
+    INVALID_ORDER: true,
+    INVALID_ITEMS: true,
+    INVALID_ID: true,
+    INVALID_ENUM: true,
+    INVALID_NUMBER: true,
+    REQUIRED_FIELD: true,
+    TEXT_TOO_LONG: true,
+    INVALID_PIN: true,
+    ORDER_CONFLICT: true,
+    ORDER_NOT_FOUND: true,
+    PRODUCT_NOT_FOUND: true,
+    CUSTOMER_NOT_FOUND: true,
+    ORDER_VERSION_REQUIRED: true,
+  };
+  return publicCodes[error.code] ? String(error.message || "Request failed.") : "Request failed.";
+}
+
+function sanitizeAuditCell_(value, maxLength) {
+  let text = String(value ?? "").trim();
+  const limit = Math.max(1, Number(maxLength || 160));
+  if (text.length > limit) text = text.slice(0, limit);
+  if (/^[=+\-@]/.test(text)) text = `'${text}`;
+  return text;
+}
+
 function audit_(action, ok, entityType, entityId, code) {
   try {
     withScriptLock_(() => {
       const spreadsheet = getSpreadsheet_();
       const sheet = spreadsheet.getSheetByName("AuditLog") || spreadsheet.insertSheet("AuditLog");
       ensureSheetHeaders_("AuditLog", sheet);
-      sheet.appendRow([new Date().toISOString(), action, Boolean(ok), entityType || "", entityId || "", code || ""]);
+      sheet.appendRow([
+        new Date().toISOString(),
+        sanitizeAuditCell_(action, MAX_ACTION_LENGTH),
+        Boolean(ok),
+        sanitizeAuditCell_(entityType, 80),
+        sanitizeAuditCell_(entityId, 120),
+        sanitizeAuditCell_(code, 80),
+      ]);
     });
   } catch (ignored) {
     // Audit failures must never break the requested mutation.

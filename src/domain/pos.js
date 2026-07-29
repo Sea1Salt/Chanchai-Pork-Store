@@ -139,7 +139,6 @@ export function normalizeSellers(rows = []) {
     name: String(seller.name || ""),
     role: String(seller.role || "Seller"),
     todayOrders: Number(seller.todayOrders || 0),
-    pin: String(seller.pin || ""),
   }));
 }
 

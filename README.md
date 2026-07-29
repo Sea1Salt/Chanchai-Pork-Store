@@ -10,7 +10,10 @@ npm.cmd run dev
 npm.cmd run build
 ```
 
-The dev server is configured for Vite. On Windows PowerShell, use `npm.cmd` if `npm` is blocked by the script execution policy.
+`npm run dev` starts the secure local adapter so both the Vite UI and the same
+protected `/api` handlers used by Vercel are available. `npm run dev:ui` is
+UI-only and cannot connect to Google Sheets. On Windows PowerShell, use `npm.cmd`
+if `npm` is blocked by the script execution policy.
 
 ## Google Sheets
 
