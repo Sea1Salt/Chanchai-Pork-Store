@@ -71,7 +71,6 @@ import {
 import {
   createOrder as createSheetOrder,
   deleteCustomer as deleteSheetCustomer,
-  deleteSeller as deleteSheetSeller,
   getAuthState,
   getInitialData,
   isGoogleSheetsConfigured,
@@ -81,15 +80,16 @@ import {
   updateOrderStatus as updateSheetOrderStatus,
   updateProductPrice as updateSheetProductPrice,
   upsertCustomer as upsertSheetCustomer,
-  upsertSeller as upsertSheetSeller,
 } from "@/services/googleSheetsApi";
 
 const LEGACY_SHEETS_CACHE_KEY = "pork-pos-google-sheets-cache-v5";
 const HERO_SLIDES = [
-  { src: "/hero-pork-belly-new.jpg", alt: "หมูสามชั้นสด", position: "center 52%" },
-  { src: "/hero-pork-loin-new.webp", alt: "สันนอกหมูสด", position: "center 50%" },
-  { src: "/hero-pork-cuts-new.jpg", alt: "เนื้อหมูตัดชิ้นสด", position: "center 48%" },
-  { src: "/hero-pork-ribs-new.jpg", alt: "ซี่โครงหมูสด", position: "center 52%" },
+  { src: "/login-images/pork-selection.webp", alt: "รวมชิ้นส่วนหมูสดคัดคุณภาพ", position: "center" },
+  { src: "/login-images/pork-shabu.webp", alt: "หมูสไลซ์สำหรับชาบูและปิ้งย่าง", position: "center" },
+  { src: "/login-images/pork-loin-cuts.webp", alt: "สันในและชิ้นส่วนหมูไม่ติดมัน", position: "center" },
+  { src: "/login-images/pork-processed.webp", alt: "สินค้าแปรรูปจากเนื้อหมู", position: "center" },
+  { src: "/login-images/pork-bones-skin.webp", alt: "กระดูก หนัง และขาหมูสด", position: "center" },
+  { src: "/login-images/pork-offal.webp", alt: "เครื่องในหมูสดคัดคุณภาพ", position: "center" },
 ];
 
 const PDF_EXPORT_MAX_CANVAS_PIXELS = 18_000_000;
@@ -209,10 +209,6 @@ export default function PorkPOSFrontend() {
     savedProductIds: [],
     systemProfile: true,
   };
-
-  const defaultSellers = [
-    { id: "S003", name: "Admin", role: "Admin", todayOrders: 0 },
-  ];
 
   const defaultCustomers = [
     {
@@ -402,20 +398,14 @@ export default function PorkPOSFrontend() {
     return record;
   }, {});
 
-  const [sellers, setSellers] = useState(defaultSellers);
+  const [sellers, setSellers] = useState([]);
   const [page, setPage] = useState("login");
-  const [heroSlideIndex, setHeroSlideIndex] = useState(0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [selectedSeller, setSelectedSeller] = useState("S001");
+  const [selectedSeller, setSelectedSeller] = useState("");
   const [pin, setPin] = useState("");
   const [loginError, setLoginError] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
   const [authSession, setAuthSession] = useState(null);
-  const [showAddSellerModal, setShowAddSellerModal] = useState(false);
-  const [showEditSellerModal, setShowEditSellerModal] = useState(false);
-  const [editingSellerId, setEditingSellerId] = useState(null);
-  const [newSellerName, setNewSellerName] = useState("");
-  const [newSellerPin, setNewSellerPin] = useState("");
   const [customers, setCustomers] = useState(defaultCustomers);
   const [showAddCustomerModal, setShowAddCustomerModal] = useState(false);
   const [profileError, setProfileError] = useState("");
@@ -483,16 +473,6 @@ export default function PorkPOSFrontend() {
 
     return () => window.clearTimeout(timeoutId);
   }, [receiptError]);
-
-  useEffect(() => {
-    if (page !== "login") return undefined;
-
-    const intervalId = window.setInterval(() => {
-      setHeroSlideIndex((current) => (current + 1) % HERO_SLIDES.length);
-    }, 5000);
-
-    return () => window.clearInterval(intervalId);
-  }, [page, heroSlideIndex]);
 
   useEffect(() => {
     if (!sheetsEnabled || didLoadSheets.current) return;
@@ -1360,13 +1340,18 @@ export default function PorkPOSFrontend() {
       setPage("sell");
       markSynced();
     } catch (error) {
+      const invalidCredentials = error?.code === "INVALID_CREDENTIALS";
       setAuthSession(null);
       setLoginError(
-        error?.code === "INVALID_CREDENTIALS"
+        invalidCredentials
           ? "รหัส PIN ไม่ถูกต้อง"
           : error?.message || "เข้าสู่ระบบไม่สำเร็จ"
       );
-      markSyncError(error);
+      if (invalidCredentials) {
+        markSynced();
+      } else {
+        markSyncError(error);
+      }
     } finally {
       setLoginBusy(false);
       setSyncStatus((current) => ({ ...current, loading: false }));
@@ -1389,102 +1374,6 @@ export default function PorkPOSFrontend() {
       await endSellerSession();
     } catch (error) {
       markSyncError(error);
-    }
-  }
-
-  function addSeller() {
-    if (authSession?.role !== "Admin") {
-      setLoginError("เฉพาะ Admin เท่านั้นที่จัดการผู้ขายได้");
-      return;
-    }
-    if (!newSellerName.trim() || !newSellerPin.trim()) {
-      setLoginError("กรุณากรอกชื่อและรหัสของผู้ขายใหม่ให้ครบ");
-      return;
-    }
-
-    const newSeller = {
-      id: getNextEntityId(sellers, "S"),
-      name: newSellerName.trim(),
-      role: "Seller",
-      todayOrders: 0,
-    };
-    const sellerPinForSave = newSellerPin.trim();
-
-    setSellers((current) => [...current, newSeller]);
-    setSelectedSeller(newSeller.id);
-    setNewSellerName("");
-    setNewSellerPin("");
-    setShowAddSellerModal(false);
-    setLoginError("");
-    runSheetSync(() => upsertSheetSeller({ ...newSeller, pin: sellerPinForSave, active: true }));
-  }
-
-  function deleteSeller(sellerId) {
-    if (authSession?.role !== "Admin") {
-      setLoginError("เฉพาะ Admin เท่านั้นที่จัดการผู้ขายได้");
-      return;
-    }
-    if (sellers.length <= 1) {
-      setLoginError("ต้องมีผู้ขายอย่างน้อย 1 คน");
-      return;
-    }
-
-    const deletedSeller = sellers.find((seller) => seller.id === sellerId);
-    setSellers((current) => current.filter((seller) => seller.id !== sellerId));
-
-    if (selectedSeller === sellerId) {
-      const nextSeller = sellers.find((seller) => seller.id !== sellerId);
-      if (nextSeller) setSelectedSeller(nextSeller.id);
-    }
-
-    setPin("");
-    setLoginError("");
-
-    if (deletedSeller) {
-      runSheetSync(() => deleteSheetSeller(deletedSeller.id));
-    }
-  }
-
-  function openEditSeller(seller) {
-    setEditingSellerId(seller.id);
-    setShowEditSellerModal(true);
-    setLoginError("");
-  }
-
-  function updateSeller() {
-    if (authSession?.role !== "Admin") {
-      setLoginError("เฉพาะ Admin เท่านั้นที่จัดการผู้ขายได้");
-      return;
-    }
-    const nameInput = document.getElementById("edit-seller-name");
-    const pinInput = document.getElementById("edit-seller-pin");
-
-    const nextName = nameInput ? nameInput.value.trim() : "";
-    const nextPin = pinInput ? pinInput.value.trim() : "";
-
-    if (!nextName || !nextPin || !editingSellerId) {
-      setLoginError("กรุณากรอกชื่อและรหัสให้ครบก่อนบันทึก");
-      return;
-    }
-
-    const updatedSeller = sellers.find((seller) => seller.id === editingSellerId);
-    const nextSeller = updatedSeller ? { ...updatedSeller, name: nextName } : null;
-
-    setSellers((current) =>
-      current.map((seller) =>
-        seller.id === editingSellerId
-          ? { ...seller, name: nextName }
-          : seller
-      )
-    );
-
-    setShowEditSellerModal(false);
-    setEditingSellerId(null);
-    setPin("");
-    setLoginError("");
-
-    if (nextSeller) {
-      runSheetSync(() => upsertSheetSeller({ ...nextSeller, pin: nextPin, active: true }));
     }
   }
 
@@ -2637,21 +2526,13 @@ export default function PorkPOSFrontend() {
   if (page === "login") {
     return (
       <LoginPage
-        header={<AppHeader />}
         heroSlides={HERO_SLIDES}
-        heroSlideIndex={heroSlideIndex}
         sellers={sellers}
         selectedSeller={selectedSeller}
         onSellerSelect={(sellerId) => {
           setSelectedSeller(sellerId);
           setLoginError("");
         }}
-        onAddSellerOpen={() => {
-          setShowAddSellerModal(true);
-          setLoginError("");
-        }}
-        onEditSellerOpen={openEditSeller}
-        onDeleteSeller={deleteSeller}
         pin={pin}
         onPinChange={(value) => {
           setPin(value);
@@ -2661,30 +2542,7 @@ export default function PorkPOSFrontend() {
         onLogin={handleSellerLogin}
         loginBusy={loginBusy}
         activeSeller={activeSeller}
-        canManageSellers={authSession?.role === "Admin"}
         syncStatus={syncStatus}
-        addModal={{
-          open: showAddSellerModal,
-          name: newSellerName,
-          pin: newSellerPin,
-          onNameChange: setNewSellerName,
-          onPinChange: setNewSellerPin,
-          onClose: () => {
-            setShowAddSellerModal(false);
-            setNewSellerName("");
-            setNewSellerPin("");
-          },
-          onSubmit: addSeller,
-        }}
-        editModal={{
-          open: showEditSellerModal,
-          sellerId: editingSellerId,
-          onClose: () => {
-            setShowEditSellerModal(false);
-            setEditingSellerId(null);
-          },
-          onSubmit: updateSeller,
-        }}
       />
     );
   }
@@ -2692,11 +2550,11 @@ export default function PorkPOSFrontend() {
   if (page === "sell") {
     return (
       <AppShell {...appShellProps}>
-        <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <div className="mb-4 flex flex-col gap-3 sm:mb-6 sm:gap-4 md:flex-row md:items-center md:justify-between">
           <PageTitle title="เลือกสินค้า / เปิดบิล" subtitle={`ผู้ขาย: ${activeSeller.name} · ลูกค้า: ${activeCustomer.name}`} compact />
         </div>
 
-        <Card className="sell-customer-card mb-6 rounded-3xl border bg-white shadow-sm">
+        <Card className="sell-customer-card mb-4 rounded-3xl border bg-white shadow-sm sm:mb-6">
           <CardContent className="p-5">
             <div className="flex h-full flex-col">
               <div className="mb-3 flex items-center justify-between gap-3">
@@ -2965,7 +2823,7 @@ export default function PorkPOSFrontend() {
 
         {showProductPicker && (
           <div className="fixed inset-0 z-[70] flex items-end bg-black/50 sm:items-center sm:justify-center sm:px-4 sm:py-6">
-            <div className="flex h-[88vh] max-h-[94vh] w-full flex-col rounded-t-2xl bg-white shadow-2xl sm:h-[760px] sm:max-h-[88vh] sm:max-w-4xl sm:rounded-3xl">
+            <div className="flex h-[120dvh] max-h-[120dvh] w-full flex-col rounded-t-2xl bg-white shadow-2xl sm:h-[760px] sm:max-h-[88vh] sm:max-w-4xl sm:rounded-3xl">
               <div className="flex items-center justify-between border-b border-[#ECECEC] px-4 py-4 sm:px-6">
                 <div>
                   <h2 className="text-xl font-black sm:text-2xl">เพิ่มสินค้า</h2>
@@ -3047,7 +2905,7 @@ export default function PorkPOSFrontend() {
           </div>
         )}
 
-        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="mb-3 flex items-center justify-between gap-3 sm:mb-4">
           <div>
             <p className="text-sm font-black uppercase tracking-[0.12em] text-[#777]">รายการสินค้า</p>
             <h2 className="mt-1 text-xl font-black sm:text-2xl">{selectedOrderProducts.length > 0 ? `${selectedOrderProducts.length} รายการในบิล` : "เริ่มเพิ่มสินค้าในบิล"}</h2>
@@ -3610,7 +3468,4 @@ export default function PorkPOSFrontend() {
 
   return null;
 }
-
-
-
 

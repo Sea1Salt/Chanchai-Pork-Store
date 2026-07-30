@@ -16,7 +16,7 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  background: #f7f7f7;
+  background: #fbfaf8;
   color: #222;
 }
 
@@ -25,6 +25,14 @@ input,
 textarea,
 select {
   font: inherit;
+}
+
+.login-hero-grid {
+  background-image:
+    linear-gradient(rgba(122, 32, 39, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(122, 32, 39, 0.025) 1px, transparent 1px);
+  background-size: 30px 30px;
+  mask-image: linear-gradient(to bottom, transparent, #000 18%, #000 82%, transparent);
 }
 
 .receipt-print-surface {

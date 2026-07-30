@@ -11,7 +11,12 @@ export function AppShell({
   children,
 }) {
   return (
-    <main className="min-h-screen bg-[#F8F8F8] text-[#222]">
+    <main className="relative min-h-screen bg-[#FBFAF8] text-[#2A1718]">
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+        <div className="login-hero-grid absolute inset-0 opacity-60" />
+        <div className="absolute -left-32 top-[38%] h-80 w-80 rounded-full border-[52px] border-[#7A2027]/[0.035]" />
+      </div>
+
       {header}
 
       {mobileNavOpen && (
@@ -49,7 +54,7 @@ export function AppShell({
         </div>
       )}
 
-      <div className="mx-auto max-w-7xl px-3 py-3 sm:px-4 sm:py-4 md:px-5 md:py-5 lg:px-8 lg:py-8">
+      <div className="relative z-10 mx-auto max-w-7xl px-3 py-3 sm:px-4 sm:py-4 md:px-5 md:py-5 lg:px-8 lg:py-8">
         {children}
       </div>
     </main>
