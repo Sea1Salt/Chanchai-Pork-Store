@@ -18,10 +18,12 @@ Do not run `setupDatabase` on an existing database because it clears the managed
 1. Run `backupDatabase` from the Apps Script editor before changing the schema.
 2. Confirm the returned backup file exists in Google Drive.
 3. Paste and save the new `apps-script/Code.gs`.
-4. Run `migrateDatabase`.
-5. Run `migrateSellerPins` once. This hashes the existing PINs and clears their plaintext values.
-6. Do not run `setPinPepper` after `migrateSellerPins`; rotating the pepper invalidates every PIN.
-7. Run `setAppToken` only when creating or rotating the application token.
+4. Run `migratePorkReceiptsSchema` to create only `PorkReceipts` and `PorkReceiptItems` after making a fresh backup.
+5. Run `migrateProductCategorySchema` once to add `Products.category` and backfill existing catalog rows without clearing product data.
+6. For a full schema alignment during planned maintenance, run `migrateDatabase` instead.
+7. Run `migrateSellerPins` once. This hashes the existing PINs and clears their plaintext values.
+8. Do not run `setPinPepper` after `migrateSellerPins`; rotating the pepper invalidates every PIN.
+9. Run `setAppToken` only when creating or rotating the application token.
 
 If `backupDatabase` requests Google Drive permission, choose **Advanced**, continue to the
 project, and approve it while signed in as the spreadsheet owner.
@@ -78,6 +80,8 @@ The setup script creates:
 - `Products`
 - `Orders`
 - `OrderItems`
+- `PorkReceipts`
+- `PorkReceiptItems`
 - `AuditLog`
 
 `AuditLog` stores only timestamp, action, success state, entity type/id, and result code. It must not contain tokens, customer details, request bodies, PINs, or order contents.
@@ -91,6 +95,8 @@ The following functions are editor-only and are intentionally unavailable throug
 - `setupDatabase`
 - `cleanupTestData`
 - `migrateSellerPins`
+- `migratePorkReceiptsSchema`
+- `migrateProductCategorySchema`
 - `setPinPepper`
 
 Temporary integration-test records must use IDs beginning with `TST-`. Run `cleanupTestData` from the editor if an interrupted test leaves temporary records.

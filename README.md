@@ -15,17 +15,21 @@ protected `/api` handlers used by Vercel are available. `npm run dev:ui` is
 UI-only and cannot connect to Google Sheets. On Windows PowerShell, use `npm.cmd`
 if `npm` is blocked by the script execution policy.
 
-## Google Sheets
+## Data backend
 
-Google Sheets setup files are in:
+The browser uses a provider-neutral API client:
 
 ```text
-apps-script/Code.gs
-docs/google-sheets-setup.md
-src/services/googleSheetsApi.js
+src/services/posApi.js
+api/auth.js
+api/pos.js
+server/repositories/
 ```
 
-Follow `docs/google-sheets-setup.md` to create the Sheet tabs, deploy the Apps Script Web App, and configure `.env.local`.
+`DATA_BACKEND=google` is the default and continues to use the current Apps Script
+deployment. Follow `docs/google-sheets-setup.md` for the existing backend and
+`docs/supabase-migration.md` for the staged Supabase migration. The Supabase
+provider is deliberately disabled until its schema and security gates pass.
 
 ## Structure
 

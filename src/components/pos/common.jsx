@@ -87,17 +87,17 @@ export function CardBlock({ title, action, children, compact = false }) {
   );
 }
 
-export function SegmentedControl({ value, onChange, options }) {
+export function SegmentedControl({ value, onChange, options, compact = false }) {
   return (
     <div
-      className="grid w-full rounded-2xl bg-[#F3F3F3] p-1 sm:w-auto lg:rounded-3xl"
+      className={`grid w-full bg-[#F3F3F3] sm:w-auto lg:rounded-3xl ${compact ? "rounded-xl p-0.5 sm:rounded-2xl sm:p-1" : "rounded-2xl p-1"}`}
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
       {options.map(([id, label]) => (
         <button
           key={id}
           onClick={() => onChange(id)}
-          className={`flex min-h-9 min-w-[72px] items-center justify-center rounded-xl px-3 text-center text-xs font-black transition lg:min-h-11 lg:min-w-[88px] lg:rounded-2xl lg:px-5 lg:text-sm ${
+          className={`flex items-center justify-center text-center font-black transition lg:min-h-11 lg:min-w-[88px] lg:rounded-2xl lg:px-5 lg:text-sm ${compact ? "min-h-8 min-w-[60px] rounded-lg px-2 text-[10px] sm:min-h-9 sm:min-w-[72px] sm:rounded-xl sm:px-3 sm:text-xs" : "min-h-9 min-w-[72px] rounded-xl px-3 text-xs"} ${
             value === id ? "bg-[#96342F] text-white shadow-sm" : "text-[#777] hover:text-[#96342F]"
           }`}
         >
@@ -139,16 +139,16 @@ export function StatusButton({ active, color, onClick, children, compact = false
 
 export function DashCard({ label, value, icon: Icon, color }) {
   return (
-    <Card className="rounded-2xl border bg-white shadow-sm lg:rounded-3xl">
-      <CardContent className="p-3.5 lg:p-5">
+    <Card className="rounded-xl border bg-white shadow-sm sm:rounded-2xl lg:rounded-3xl">
+      <CardContent className="p-2 sm:p-3.5 lg:p-5">
         <div
-          className="mb-2 flex h-9 w-9 items-center justify-center rounded-lg text-white lg:mb-4 lg:h-12 lg:w-12 lg:rounded-xl"
+          className="mb-1 flex h-7 w-7 items-center justify-center rounded-md text-white sm:mb-2 sm:h-9 sm:w-9 sm:rounded-lg lg:mb-4 lg:h-12 lg:w-12 lg:rounded-xl"
           style={{ backgroundColor: color }}
         >
-          <Icon size={18} className="lg:h-6 lg:w-6" />
+          <Icon size={14} className="sm:h-[18px] sm:w-[18px] lg:h-6 lg:w-6" />
         </div>
-        <p className="text-xs text-[#777] lg:text-sm">{label}</p>
-        <p className="mt-1 text-xl font-black lg:mt-2 lg:text-3xl" style={{ color }}>{value}</p>
+        <p className="text-[9px] leading-tight text-[#777] sm:text-xs lg:text-sm">{label}</p>
+        <p className="mt-0.5 truncate text-base font-black sm:mt-1 sm:text-xl lg:mt-2 lg:text-3xl" style={{ color }}>{value}</p>
       </CardContent>
     </Card>
   );

@@ -4,30 +4,47 @@ const PIN_PEPPER_PROPERTY = "PORK_POS_PIN_PEPPER";
 const LOCK_TIMEOUT_MS = 30000;
 const MAX_TEXT_LENGTH = 500;
 const MAX_ACTION_LENGTH = 64;
+const LOGIN_SELLERS_CACHE_KEY = "login-sellers-v1";
+const LOGIN_SELLERS_CACHE_SECONDS = 300;
+const RETIRED_PRODUCT_IDS = ["P007"];
 
 const API_ACTIONS = {
   getLoginSellers: true,
   loginSeller: true,
   getInitialData: true,
+  getSellers: true,
   createOrder: true,
   updateOrder: true,
   updateOrderStatus: true,
+  deleteOrder: true,
+  getPorkReceipts: true,
+  createPorkReceipt: true,
+  updatePorkReceipt: true,
+  deletePorkReceipt: true,
   upsertCustomer: true,
-  upsertSeller: true,
+  createSeller: true,
+  updateSeller: true,
+  setSellerActive: true,
   deleteCustomer: true,
   deleteSeller: true,
+  getProducts: true,
+  createProduct: true,
+  setProductActive: true,
   updateProductPrice: true,
 };
 
 const READ_ONLY_ACTIONS = {
   getLoginSellers: true,
   getInitialData: true,
+  getSellers: true,
+  getPorkReceipts: true,
+  getProducts: true,
 };
 
 const SHEETS = {
   Sellers: ["id", "name", "role", "todayOrders", "pin", "pinHash", "pinSalt", "active"],
-  Customers: ["id", "name", "address", "note", "active", "customPrices", "savedProducts"],
-  Products: ["id", "name", "price", "imageKey", "active"],
+  Customers: ["id", "name", "address", "note", "active", "customPrices", "savedProducts", "savedCustomProducts"],
+  Products: ["id", "name", "price", "imageKey", "category", "active"],
   Orders: [
     "orderId",
     "clientRequestId",
@@ -47,11 +64,24 @@ const SHEETS = {
     "updatedAt",
   ],
   OrderItems: ["orderId", "productId", "name", "amount", "weight", "price"],
-  AuditLog: ["timestamp", "action", "ok", "entityType", "entityId", "code"],
+  PorkReceipts: [
+    "receiptId",
+    "clientRequestId",
+    "receivedAt",
+    "sourceName",
+    "receiverId",
+    "receiverName",
+    "totalCost",
+    "totalWeight",
+    "note",
+    "createdAt",
+    "updatedAt",
+  ],
+  PorkReceiptItems: ["receiptId", "productId", "name", "amount", "weight", "unitCost", "customItem"],
+  AuditLog: ["timestamp", "action", "ok", "entityType", "entityId", "code", "actorId"],
 };
 
 const PRODUCT_CATALOG = [
-  ["P007", "อะไหล่", 0, "bone", true],
   ["P008", "เล้ง", 0, "bone", true],
   ["P004", "ซี่โครง", 140, "ribs", true],
   ["P009", "ซี่โครงอ่อน", 0, "ribs", true],
@@ -102,7 +132,7 @@ const PRODUCT_CATALOG = [
   ["P049", "นารูโตะ", 0, "naruto", true],
   ["P050", "เบค่อน", 0, "bacon", true],
   ["P051", "เต้าหู้ชีส", 0, "tofu", true],
-];
+].map((row) => [row[0], row[1], row[2], row[3], inferProductCategory_(row[0]), row[4]]);
 
 const STARTER_ROWS = {
   Sellers: [
@@ -137,6 +167,7 @@ function setupDatabase() {
           if (row[index] !== undefined) return row[index];
           if (header === "customPrices") return "{}";
           if (header === "savedProducts") return "[]";
+          if (header === "savedCustomProducts") return "[]";
           return "";
         })
       );
@@ -156,17 +187,127 @@ function backupDatabase() {
   return { ok: true, backupId: backup.getId(), backupName: backup.getName() };
 }
 
+function migrateCustomerCustomProductsSchema() {
+  let backup = null;
+
+  try {
+    const result = withScriptLock_(() => {
+      backup = backupDatabase();
+      const sheet = getSheet_("Customers");
+      return {
+        backup,
+        migration: alignSheetSchema_("Customers", sheet),
+      };
+    });
+    audit_("migrateCustomerCustomProductsSchema", true, "Customers", result.backup.backupId, "SCHEMA_MIGRATED");
+    return { ok: true, ...result };
+  } catch (error) {
+    audit_(
+      "migrateCustomerCustomProductsSchema",
+      false,
+      "Customers",
+      (backup && backup.backupId) || "",
+      error.code || "MIGRATION_FAILED"
+    );
+    throw error;
+  }
+}
+
+function migratePorkReceiptsSchema() {
+  let backup = null;
+  try {
+    const result = withScriptLock_(() => {
+      backup = backupDatabase();
+      const spreadsheet = getSpreadsheet_();
+      const receiptSheet = spreadsheet.getSheetByName("PorkReceipts") || spreadsheet.insertSheet("PorkReceipts");
+      const itemSheet = spreadsheet.getSheetByName("PorkReceiptItems") || spreadsheet.insertSheet("PorkReceiptItems");
+      return {
+        backup,
+        sheets: {
+          PorkReceipts: alignSheetSchema_("PorkReceipts", receiptSheet),
+          PorkReceiptItems: alignSheetSchema_("PorkReceiptItems", itemSheet),
+        },
+      };
+    });
+    audit_("migratePorkReceiptsSchema", true, "maintenance", result.backup.backupId, "SCHEMA_MIGRATED");
+    return { ok: true, ...result };
+  } catch (error) {
+    audit_("migratePorkReceiptsSchema", false, "maintenance", (backup && backup.backupId) || "", error.code || "MIGRATION_FAILED");
+    throw error;
+  }
+}
+
+function migrateProductCategorySchema() {
+  let backup = null;
+  try {
+    const result = withScriptLock_(() => {
+      backup = backupDatabase();
+      const sheet = getSheet_("Products");
+      const migration = alignSheetSchema_("Products", sheet);
+      const products = readObjects_("Products");
+      let backfilled = 0;
+
+      products.forEach((product) => {
+        const category = String(product.category || "").trim();
+        if (category) return;
+        upsertRow_("Products", "id", {
+          id: product.id,
+          category: inferProductCategory_(product.id),
+        });
+        backfilled += 1;
+      });
+
+      return { backup, migration, backfilled };
+    });
+    audit_("migrateProductCategorySchema", true, "Products", result.backup.backupId, "SCHEMA_MIGRATED");
+    return { ok: true, ...result };
+  } catch (error) {
+    audit_("migrateProductCategorySchema", false, "Products", (backup && backup.backupId) || "", error.code || "MIGRATION_FAILED");
+    throw error;
+  }
+}
+
 function cleanupTestData() {
   const removed = withScriptLock_(() => {
     const removed = {
       customers: deleteRowsByPrefix_("Customers", "id", "TST-"),
       sellers: deleteRowsByPrefix_("Sellers", "id", "TST-"),
       orders: deleteOrdersByPrefix_("TST-"),
+      products: deleteRowsByPrefix_("Products", "name", "TST-"),
     };
     return removed;
   });
   audit_("cleanupTestData", true, "maintenance", "TST-", "OK");
   return { ok: true, removed };
+}
+
+function deactivateRetiredProducts() {
+  const result = withScriptLock_(() => {
+    const sheet = getSheet_("Products");
+    ensureSheetHeaders_("Products", sheet);
+    const headers = SHEETS.Products;
+    const idIndex = headers.indexOf("id");
+    const activeIndex = headers.indexOf("active");
+    const values = sheet.getDataRange().getValues();
+    let deactivated = 0;
+
+    values.slice(1).forEach((row, index) => {
+      const productId = String(row[idIndex] || "").trim();
+      if (!isRetiredProductId_(productId) || row[activeIndex] === false) return;
+      sheet.getRange(index + 2, activeIndex + 1).setValue(false);
+      deactivated += 1;
+    });
+
+    return {
+      ok: true,
+      entityType: "maintenance",
+      id: "Products",
+      retiredProductIds: RETIRED_PRODUCT_IDS.slice(),
+      deactivated,
+    };
+  });
+  audit_("deactivateRetiredProducts", true, "maintenance", "Products", "OK");
+  return result;
 }
 
 function migrateSellerPins() {
@@ -263,13 +404,13 @@ function repairProductCatalog() {
         ? catalogRow[activeIndex]
         : current.active;
 
-      return [
-        id,
-        catalogRow[headers.indexOf("name")],
-        price,
-        catalogRow[headers.indexOf("imageKey")],
-        active,
-      ];
+      return headers.map((header) => {
+        if (header === "id") return id;
+        if (header === "price") return price;
+        if (header === "active") return active;
+        if (header === "category") return current.category || catalogRow[headers.indexOf("category")];
+        return catalogRow[headers.indexOf(header)];
+      });
     });
 
     Object.keys(existingById).forEach((id) => {
@@ -325,20 +466,24 @@ function doPost(event) {
 function handleRequest_(event) {
   let action = "";
   let authorized = false;
+  let actorId = "";
+  let targetEntityId = "";
   const startedAt = Date.now();
   try {
     const payload = parsePayload_(event);
+    actorId = String(payload.actor && payload.actor.sellerId || "");
+    targetEntityId = String(payload.orderId || payload.receiptId || "");
     assertAuthorized_(payload, event);
     authorized = true;
     action = normalizeAction_(payload.action || (event.parameter && event.parameter.action));
     const result = dispatchAction_(action, payload);
     if (!READ_ONLY_ACTIONS[action] && action !== "loginSeller") {
-      audit_(action, result.ok !== false, result.entityType || "", result.id || result.orderId || "", result.code || "OK");
+      audit_(action, result.ok !== false, result.entityType || "", result.id || result.orderId || result.receiptId || "", result.code || "OK", actorId);
     }
     return json_({ ...result, durationMs: Date.now() - startedAt });
   } catch (error) {
     if (authorized && action && API_ACTIONS[action] && !READ_ONLY_ACTIONS[action]) {
-      audit_(action, false, "", "", error.code || "ERROR");
+      audit_(action, false, targetEntityId ? (String(targetEntityId).indexOf("RCV-") === 0 ? "porkReceipt" : "order") : "", targetEntityId, error.code || "ERROR", actorId);
     }
     const code = error.code || "ERROR";
     return json_({
@@ -355,22 +500,45 @@ function dispatchAction_(action, payload) {
   if (action === "getLoginSellers") return getLoginSellers_();
   if (action === "loginSeller") return loginSeller_(payload);
   if (action === "getInitialData") return getInitialData_();
+  if (action === "getSellers") return getSellers_(payload);
   if (action === "createOrder") return createOrder_(payload.order);
   if (action === "updateOrder") return updateOrder_(payload.order);
   if (action === "updateOrderStatus") return updateOrderStatus_(payload);
+  if (action === "deleteOrder") return deleteOrder_(payload);
+  if (action === "getPorkReceipts") return getPorkReceipts_(payload);
+  if (action === "createPorkReceipt") return createPorkReceipt_(payload);
+  if (action === "updatePorkReceipt") return updatePorkReceipt_(payload);
+  if (action === "deletePorkReceipt") return deletePorkReceipt_(payload);
   if (action === "upsertCustomer") return mutateRow_("Customers", "id", validateCustomer_(payload.customer));
-  if (action === "upsertSeller") return mutateRow_("Sellers", "id", validateSeller_(payload.seller));
+  if (action === "createSeller") return createSeller_(payload);
+  if (action === "updateSeller") return updateSeller_(payload);
+  if (action === "setSellerActive") return setSellerActive_(payload);
   if (action === "deleteCustomer") return mutateDelete_("Customers", "id", payload.id);
-  if (action === "deleteSeller") return mutateDelete_("Sellers", "id", payload.id);
+  if (action === "deleteSeller") {
+    return setSellerActive_({ ...payload, active: false });
+  }
+  if (action === "getProducts") return getProducts_(payload);
+  if (action === "createProduct") return createProduct_(payload);
+  if (action === "setProductActive") return setProductActive_(payload);
   if (action === "updateProductPrice") return updateProductPrice_(payload);
   throw apiError_("UNKNOWN_ACTION", "Unknown action.");
 }
 
 function getLoginSellers_() {
+  const cached = getCachedLoginSellers_();
+  if (cached) return { ok: true, sellers: cached, cached: true };
+
   const spreadsheet = getSpreadsheet_();
   const sellers = readObjectsFromSpreadsheet_(spreadsheet, "Sellers")
     .filter((row) => isActive_(row))
     .map(toPublicSeller_);
+  putCachedLoginSellers_(sellers);
+  return { ok: true, sellers };
+}
+
+function getSellers_(payload) {
+  const sellers = readObjects_("Sellers").map(toPublicSeller_);
+  assertAdminActorFromRows_(sellers, payload && payload.actor);
   return { ok: true, sellers };
 }
 
@@ -393,8 +561,39 @@ function loginSeller_(payload) {
   return {
     ok: true,
     seller: toPublicSeller_(seller),
-    initialData: getInitialData_(spreadsheet, activeSellers),
+    initialData: null,
   };
+}
+
+function getCachedLoginSellers_() {
+  try {
+    const value = CacheService.getScriptCache().get(LOGIN_SELLERS_CACHE_KEY);
+    if (!value) return null;
+    const sellers = JSON.parse(value);
+    return Array.isArray(sellers) ? sellers : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function putCachedLoginSellers_(sellers) {
+  try {
+    CacheService.getScriptCache().put(
+      LOGIN_SELLERS_CACHE_KEY,
+      JSON.stringify(sellers || []),
+      LOGIN_SELLERS_CACHE_SECONDS
+    );
+  } catch (error) {
+    // Cache failure must not block login.
+  }
+}
+
+function clearLoginSellersCache_() {
+  try {
+    CacheService.getScriptCache().remove(LOGIN_SELLERS_CACHE_KEY);
+  } catch (error) {
+    // Cache failure must not block seller maintenance.
+  }
 }
 
 function toPublicSeller_(seller) {
@@ -403,6 +602,7 @@ function toPublicSeller_(seller) {
     name: String(seller.name || ""),
     role: String(seller.role || "Seller"),
     todayOrders: Math.max(0, Number(seller.todayOrders || 0)),
+    active: isActive_(seller),
   };
 }
 
@@ -412,7 +612,8 @@ function getInitialData_(spreadsheet, sellerRows) {
     .filter((row) => isActive_(row))
     .map(toPublicSeller_);
   const customers = readObjectsFromSpreadsheet_(database, "Customers").filter((row) => isActive_(row));
-  const products = readObjectsFromSpreadsheet_(database, "Products").filter((row) => isActive_(row));
+  const products = readObjectsFromSpreadsheet_(database, "Products")
+    .filter((row) => isActive_(row) && !isRetiredProductId_(row.id));
   const orderItems = readObjectsFromSpreadsheet_(database, "OrderItems");
   const itemsByOrderId = orderItems.reduce((records, item) => {
     const orderId = String(item.orderId || "");
@@ -598,22 +799,37 @@ function findOrderByClientRequestId_(sheet, clientRequestId) {
 }
 
 function normalizeOrderItemsFromCatalog_(items) {
-  const productsById = readObjects_("Products")
-    .filter((product) => isActive_(product))
-    .reduce((records, product) => {
-      records[String(product.id)] = product;
-      return records;
+  const sheetProductsById = readObjects_("Products").reduce((records, product) => {
+    records[String(product.id)] = product;
+    return records;
+  }, {});
+  const catalogProductsById = PRODUCT_CATALOG.reduce((records, row) => {
+    const product = SHEETS.Products.reduce((record, header, index) => {
+      record[header] = row[index];
+      return record;
     }, {});
+    records[String(product.id)] = product;
+    return records;
+  }, {});
 
   return items.map((item) => {
-    const product = productsById[item.productId];
-    if (!product) throw apiError_("PRODUCT_NOT_FOUND", "Product not found or inactive.");
+    const productId = String(item.productId || "");
+    const sheetProduct = sheetProductsById[productId];
+    const product = sheetProduct
+      ? (isActive_(sheetProduct) ? sheetProduct : null)
+      : catalogProductsById[productId];
+    const isCustomItem = !sheetProduct && !product && /^CUSTOM_[A-Za-z0-9_-]+$/.test(productId);
+    if (!product && !isCustomItem) {
+      throw apiError_("PRODUCT_NOT_FOUND", `Product ${productId || "unknown"} not found or inactive.`);
+    }
     const price = validateBoundedNumber_(item.price, "price", 0.01, 1000000);
     const weight = validateBoundedNumber_(item.weight, "weight", 0.001, 100000);
     const amount = Number((weight * price).toFixed(2));
     return {
       productId: item.productId,
-      name: sanitizeText_(product.name, 160),
+      name: isCustomItem
+        ? sanitizeRequiredText_(item.name, "item.name", 160)
+        : sanitizeText_(product.name, 160),
       amount,
       weight,
       price,
@@ -632,18 +848,219 @@ function resolveCustomerName_(customerId, fallbackName, existingName) {
   return sanitizeText_(customer.name, 160);
 }
 
-function deleteOrder_(orderId) {
+function deleteOrder_(payload) {
   return withScriptLock_(() => {
-    const id = validateId_(orderId, "orderId");
+    const sellers = readObjects_("Sellers");
+    assertActiveActorFromRows_(sellers, payload && payload.actor);
+    const id = validateId_(payload && payload.orderId, "orderId");
+    const existing = readObjects_("Orders").find((row) => String(row.orderId) === id);
+    if (!existing) throw apiError_("ORDER_NOT_FOUND", "Order not found.");
+    assertVersion_(existing, payload && payload.expectedUpdatedAt);
     const itemsDeleted = deleteRows_("OrderItems", "orderId", id);
     const result = deleteRow_("Orders", "orderId", id);
     return { ...result, entityType: "order", orderId: id, itemsDeleted };
   });
 }
 
+function assertReceivingActor_(actor) {
+  const sellers = readObjects_("Sellers");
+  const actorId = assertActiveActorFromRows_(sellers, actor);
+  const seller = sellers.find((row) => String(row.id) === actorId);
+  if (["Manager", "Admin"].indexOf(String(seller.role || "")) === -1) {
+    throw apiError_("FORBIDDEN", "Manager or Admin permission is required.");
+  }
+  return seller;
+}
+
+function getPorkReceipts_(payload) {
+  assertReceivingActor_(payload && payload.actor);
+  const month = String(payload && payload.month || "").trim();
+  if (!/^\d{4}-\d{2}$/.test(month)) throw apiError_("INVALID_MONTH", "Month must use YYYY-MM format.");
+
+  const receipts = readObjects_("PorkReceipts")
+    .filter((receipt) => getPorkReceiptMonth_(receipt.receivedAt) === month);
+  const receiptIds = receipts.reduce((record, receipt) => {
+    record[String(receipt.receiptId || "")] = true;
+    return record;
+  }, {});
+  const itemsByReceiptId = readObjects_("PorkReceiptItems").reduce((record, item) => {
+    const receiptId = String(item.receiptId || "");
+    if (!receiptIds[receiptId]) return record;
+    if (!record[receiptId]) record[receiptId] = [];
+    record[receiptId].push(item);
+    return record;
+  }, {});
+
+  return {
+    ok: true,
+    receipts: receipts
+      .map((receipt) => ({ ...receipt, items: itemsByReceiptId[String(receipt.receiptId || "")] || [] }))
+      .sort((left, right) => String(right.receivedAt || "").localeCompare(String(left.receivedAt || ""))),
+  };
+}
+
+function getPorkReceiptMonth_(dateValue) {
+  const date = new Date(dateValue);
+  if (Number.isNaN(date.getTime())) return "";
+  return Utilities.formatDate(date, Session.getScriptTimeZone(), "yyyy-MM");
+}
+
+function createPorkReceipt_(payload) {
+  return withScriptLock_(() => {
+    const actor = assertReceivingActor_(payload && payload.actor);
+    const validated = validatePorkReceipt_(payload && payload.receipt, false);
+    const receiptSheet = getSheet_("PorkReceipts");
+    const itemSheet = getSheet_("PorkReceiptItems");
+    ensureSheetHeaders_("PorkReceipts", receiptSheet);
+    ensureSheetHeaders_("PorkReceiptItems", itemSheet);
+
+    const existing = readObjects_("PorkReceipts").find(
+      (row) => String(row.clientRequestId || "") === validated.clientRequestId
+    );
+    if (existing) {
+      return { ok: true, entityType: "porkReceipt", receiptId: existing.receiptId, updatedAt: existing.updatedAt, deduplicated: true };
+    }
+
+    const receiptId = generatePorkReceiptIdFromSheet_(validated.receivedAt, receiptSheet);
+    return savePorkReceiptLocked_({ ...validated, receiptId, receiverId: actor.id, receiverName: actor.name }, null, itemSheet);
+  });
+}
+
+function updatePorkReceipt_(payload) {
+  return withScriptLock_(() => {
+    const actor = assertReceivingActor_(payload && payload.actor);
+    const validated = validatePorkReceipt_(payload && payload.receipt, true);
+    return savePorkReceiptLocked_({ ...validated, receiverId: actor.id, receiverName: actor.name }, validated.expectedUpdatedAt);
+  });
+}
+
+function savePorkReceiptLocked_(receipt, expectedUpdatedAt, itemSheet) {
+  const isUpdate = Boolean(expectedUpdatedAt);
+  const existing = isUpdate
+    ? readObjects_("PorkReceipts").find((row) => String(row.receiptId) === String(receipt.receiptId))
+    : null;
+  if (isUpdate && !existing) throw apiError_("RECEIPT_NOT_FOUND", "Pork receipt not found.");
+  if (isUpdate) assertEntityVersion_(existing, expectedUpdatedAt, "RECEIPT_VERSION_REQUIRED", "RECEIPT_CONFLICT");
+
+  const totals = receipt.items.reduce((summary, item) => ({
+    totalCost: summary.totalCost + item.amount,
+    totalWeight: summary.totalWeight + item.weight,
+  }), { totalCost: 0, totalWeight: 0 });
+  const now = new Date().toISOString();
+  const row = {
+    receiptId: receipt.receiptId,
+    clientRequestId: (existing && existing.clientRequestId) || receipt.clientRequestId,
+    receivedAt: receipt.receivedAt,
+    sourceName: receipt.sourceName,
+    receiverId: receipt.receiverId,
+    receiverName: receipt.receiverName,
+    totalCost: totals.totalCost,
+    totalWeight: totals.totalWeight,
+    note: receipt.note,
+    createdAt: (existing && existing.createdAt) || now,
+    updatedAt: now,
+  };
+  upsertRow_("PorkReceipts", "receiptId", row);
+  replacePorkReceiptItems_(receipt.receiptId, receipt.items, itemSheet);
+  return { ok: true, entityType: "porkReceipt", receiptId: receipt.receiptId, updatedAt: now };
+}
+
+function replacePorkReceiptItems_(receiptId, items, providedSheet) {
+  const sheet = providedSheet || getSheet_("PorkReceiptItems");
+  if (!providedSheet) ensureSheetHeaders_("PorkReceiptItems", sheet);
+  deleteRows_("PorkReceiptItems", "receiptId", receiptId);
+  const headers = SHEETS.PorkReceiptItems;
+  const rows = items.map((item) => headers.map((header) => header === "receiptId" ? receiptId : (item[header] ?? "")));
+  if (rows.length > 0) sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, headers.length).setValues(rows);
+}
+
+function deletePorkReceipt_(payload) {
+  return withScriptLock_(() => {
+    assertReceivingActor_(payload && payload.actor);
+    const receiptId = validateId_(payload && payload.receiptId, "receiptId");
+    const existing = readObjects_("PorkReceipts").find((row) => String(row.receiptId) === receiptId);
+    if (!existing) throw apiError_("RECEIPT_NOT_FOUND", "Pork receipt not found.");
+    assertEntityVersion_(existing, sanitizeRequiredText_(payload.expectedUpdatedAt, "expectedUpdatedAt", 50), "RECEIPT_VERSION_REQUIRED", "RECEIPT_CONFLICT");
+    const itemsDeleted = deleteRows_("PorkReceiptItems", "receiptId", receiptId);
+    const result = deleteRow_("PorkReceipts", "receiptId", receiptId);
+    return { ok: true, entityType: "porkReceipt", receiptId, deleted: result.deleted, itemsDeleted };
+  });
+}
+
+function validatePorkReceipt_(receipt, requireId) {
+  if (!receipt || typeof receipt !== "object") throw apiError_("INVALID_RECEIPT", "Pork receipt is required.");
+  if (!Array.isArray(receipt.items) || receipt.items.length === 0 || receipt.items.length > 100) {
+    throw apiError_("INVALID_ITEMS", "Pork receipt must contain 1-100 items.");
+  }
+  const receivedAt = sanitizeRequiredText_(receipt.receivedAt, "receivedAt", 50);
+  if (Number.isNaN(new Date(receivedAt).getTime())) throw apiError_("INVALID_DATE", "Invalid receivedAt date.");
+  const catalogById = readObjects_("Products").reduce((record, product) => {
+    if (isActive_(product) && !isRetiredProductId_(product.id)) record[String(product.id)] = product;
+    return record;
+  }, {});
+  if (requireId) {
+    const existingItemIds = readObjects_("PorkReceiptItems")
+      .filter((item) => String(item.receiptId || "") === String(receipt.receiptId || ""))
+      .reduce((record, item) => { record[String(item.productId || "")] = true; return record; }, {});
+    readObjects_("Products").forEach((product) => {
+      if (existingItemIds[String(product.id || "")]) catalogById[String(product.id)] = product;
+    });
+  }
+  const seenProductIds = {};
+  return {
+    receiptId: requireId ? validateId_(receipt.receiptId, "receiptId") : "",
+    clientRequestId: requireId ? sanitizeText_(receipt.clientRequestId, 100) : validateClientRequestId_(receipt.clientRequestId),
+    expectedUpdatedAt: requireId ? sanitizeRequiredText_(receipt.expectedUpdatedAt, "expectedUpdatedAt", 50) : "",
+    receivedAt,
+    sourceName: sanitizeText_(receipt.sourceName, 160),
+    note: sanitizeText_(receipt.note, MAX_TEXT_LENGTH),
+    items: receipt.items.map((item) => {
+      const productId = validateId_(item.productId, "productId");
+      if (seenProductIds[productId]) throw apiError_("INVALID_ITEMS", "Duplicate product in pork receipt.");
+      seenProductIds[productId] = true;
+      const customItem = item.customItem === true;
+      if (customItem && productId.indexOf("CUSTOM_") !== 0) {
+        throw apiError_("INVALID_ITEMS", "Invalid custom product ID.");
+      }
+      if (!customItem && !catalogById[productId]) {
+        throw apiError_("PRODUCT_NOT_FOUND", "Product not found or inactive.");
+      }
+      return {
+        productId,
+        name: customItem
+          ? sanitizeRequiredText_(item.name, "item.name", 160)
+          : sanitizeRequiredText_(catalogById[productId].name, "item.name", 160),
+        amount: validateBoundedNumber_(item.amount, "amount", 0.01, 100000000),
+        weight: validateBoundedNumber_(item.weight, "weight", 0.001, 100000),
+        unitCost: validateBoundedNumber_(item.unitCost, "unitCost", 0.01, 1000000),
+        customItem,
+      };
+    }),
+  };
+}
+
+function generatePorkReceiptIdFromSheet_(dateValue, sheet) {
+  const date = new Date(dateValue);
+  const safeDate = Number.isNaN(date.getTime()) ? new Date() : date;
+  const prefix = `RCV-${Utilities.formatDate(safeDate, Session.getScriptTimeZone(), "yyyyMMdd")}-`;
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return `${prefix}001`;
+  const idColumn = SHEETS.PorkReceipts.indexOf("receiptId") + 1;
+  const values = sheet.getRange(2, idColumn, lastRow - 1, 1).getValues();
+  const max = values.reduce((highest, row) => {
+    const id = String(row[0] || "");
+    if (!id.startsWith(prefix)) return highest;
+    const value = Number(id.slice(prefix.length));
+    return Number.isFinite(value) ? Math.max(highest, value) : highest;
+  }, 0);
+  return `${prefix}${String(max + 1).padStart(3, "0")}`;
+}
+
 function updateProductPrice_(payload) {
   return withScriptLock_(() => {
+    assertCatalogActor_(payload && payload.actor);
     const productId = validateId_(payload.productId, "productId");
+    if (isRetiredProductId_(productId)) throw apiError_("PRODUCT_NOT_FOUND", "Product not found.");
     const products = readObjects_("Products");
     const currentProduct = products.find((product) => String(product.id) === productId);
     if (!currentProduct) throw apiError_("PRODUCT_NOT_FOUND", "Product not found.");
@@ -651,13 +1068,114 @@ function updateProductPrice_(payload) {
     const newPrice = validatePositiveNumber_(payload.newPrice, "newPrice", true);
     upsertRow_("Products", "id", {
       id: productId,
-      name: sanitizeText_(payload.name || currentProduct.name, 120),
+      name: currentProduct.name,
       price: newPrice,
-      imageKey: sanitizeText_(payload.imageKey || currentProduct.imageKey, 80),
-      active: true,
+      imageKey: currentProduct.imageKey,
+      category: currentProduct.category || inferProductCategory_(productId),
+      active: currentProduct.active,
     });
     return { ok: true, entityType: "product", id: productId, productId, oldPrice, newPrice };
   });
+}
+
+function assertCatalogActor_(actor) {
+  const sellers = readObjects_("Sellers");
+  const actorId = assertActiveActorFromRows_(sellers, actor);
+  const seller = sellers.find((row) => String(row.id) === actorId);
+  if (["Manager", "Admin"].indexOf(String(seller.role || "")) === -1) {
+    throw apiError_("FORBIDDEN", "Manager or Admin permission is required.");
+  }
+  return seller;
+}
+
+function getProducts_(payload) {
+  assertCatalogActor_(payload && payload.actor);
+  const includeInactive = payload && (payload.includeInactive === true || String(payload.includeInactive).toLowerCase() === "true");
+  const products = readObjects_("Products")
+    .filter((product) => !isRetiredProductId_(product.id))
+    .filter((product) => includeInactive || isActive_(product));
+  return { ok: true, products };
+}
+
+function createProduct_(payload) {
+  return withScriptLock_(() => {
+    assertCatalogActor_(payload && payload.actor);
+    const category = String(payload && payload.category || "").trim();
+    if (category !== "other") throw apiError_("INVALID_ENUM", "Only the other category can be created here.");
+    const name = sanitizeRequiredText_(payload && payload.name, "name", 160);
+    const price = validatePositiveNumber_(payload && payload.price, "price", false);
+    const products = readObjects_("Products");
+    const normalizedName = normalizeProductName_(name);
+    const duplicate = products.find((product) => normalizeProductName_(product.name) === normalizedName);
+    if (duplicate) {
+      throw apiError_(isActive_(duplicate) ? "PRODUCT_NAME_EXISTS" : "PRODUCT_NAME_INACTIVE", "Product name already exists.");
+    }
+
+    const product = {
+      id: generateProductId_(products),
+      name,
+      price,
+      imageKey: "other",
+      category: "other",
+      active: true,
+    };
+    upsertRow_("Products", "id", product);
+    return { ok: true, entityType: "product", id: product.id, productId: product.id, product };
+  });
+}
+
+function setProductActive_(payload) {
+  return withScriptLock_(() => {
+    assertCatalogActor_(payload && payload.actor);
+    const productId = validateId_(payload && payload.productId, "productId");
+    const products = readObjects_("Products");
+    const product = products.find((item) => String(item.id) === productId);
+    if (!product || isRetiredProductId_(productId)) throw apiError_("PRODUCT_NOT_FOUND", "Product not found.");
+    if (String(product.category || inferProductCategory_(productId)) !== "other") {
+      throw apiError_("FORBIDDEN", "Only products in the other category can be activated or deactivated.");
+    }
+    const active = payload.active === true || String(payload.active).toLowerCase() === "true";
+    const nextProduct = { ...product, category: "other", active };
+    upsertRow_("Products", "id", nextProduct);
+    return { ok: true, entityType: "product", id: productId, productId, product: nextProduct };
+  });
+}
+
+function normalizeProductName_(value) {
+  const text = String(value || "").trim().replace(/\s+/g, " ").toLowerCase();
+  try {
+    return text.normalize("NFKC");
+  } catch (ignored) {
+    return text;
+  }
+}
+
+function generateProductId_(products) {
+  const max = (products || []).reduce((highest, product) => {
+    const match = /^P(\d+)$/.exec(String(product.id || "").trim());
+    return match ? Math.max(highest, Number(match[1])) : highest;
+  }, 0);
+  return `P${String(max + 1).padStart(3, "0")}`;
+}
+
+function inferProductCategory_(productId) {
+  const id = String(productId || "").trim();
+  const groups = {
+    primary: ["P008", "P004", "P009", "P005", "P010", "P002", "P001", "P006", "P011"],
+    "bone-skin": ["P012", "P013", "P014", "P015", "P016", "P017", "P018", "P019", "P020", "P021"],
+    "cut-minced": ["P003", "P022", "P023", "P024", "P025"],
+    trim: ["P026", "P027", "P028"],
+    offal: ["P029", "P030", "P031", "P032", "P033", "P034", "P035", "P036", "P037"],
+    processed: ["P038", "P039", "P040", "P041"],
+    "shabu-grill": ["P042", "P043", "P044", "P045", "P046", "P047", "P048"],
+    addon: ["P049", "P050", "P051"],
+  };
+  const match = Object.keys(groups).find((category) => groups[category].indexOf(id) !== -1);
+  return match || "other";
+}
+
+function isRetiredProductId_(productId) {
+  return RETIRED_PRODUCT_IDS.indexOf(String(productId || "").trim()) !== -1;
 }
 
 function removeObsoleteSheets_(spreadsheet) {
@@ -903,28 +1421,211 @@ function validateCustomer_(customer) {
     note: sanitizeText_(customer.note, MAX_TEXT_LENGTH),
     customPrices: sanitizeText_(customer.customPrices || "{}", 5000),
     savedProducts: sanitizeText_(customer.savedProducts || "[]", 5000),
+    savedCustomProducts: validateSavedCustomProductsJson_(customer.savedCustomProducts || "[]"),
     active: customer.active !== false,
   };
 }
 
-function validateSeller_(seller) {
-  if (!seller) throw apiError_("INVALID_SELLER", "Seller is required.");
-  const pin = String(seller.pin || "");
+function validateSavedCustomProductsJson_(value) {
+  let products;
+  try {
+    products = Array.isArray(value) ? value : JSON.parse(String(value || "[]"));
+  } catch (error) {
+    throw apiError_("INVALID_CUSTOM_PRODUCTS", "savedCustomProducts must be valid JSON.");
+  }
+
+  if (!Array.isArray(products) || products.length > 50) {
+    throw apiError_("INVALID_CUSTOM_PRODUCTS", "savedCustomProducts must contain at most 50 items.");
+  }
+
+  const seen = {};
+  const normalized = products.map((product) => {
+    if (!product || typeof product !== "object" || Array.isArray(product)) {
+      throw apiError_("INVALID_CUSTOM_PRODUCTS", "Invalid saved custom product.");
+    }
+
+    const id = validateId_(product.id, "savedCustomProducts.id");
+    if (id.indexOf("CUSTOM_") !== 0 || seen[id]) {
+      throw apiError_("INVALID_CUSTOM_PRODUCTS", "Invalid or duplicate saved custom product ID.");
+    }
+    seen[id] = true;
+
+    return {
+      id,
+      name: sanitizeRequiredText_(product.name, "savedCustomProducts.name", 160),
+    };
+  });
+
+  const serialized = JSON.stringify(normalized);
+  if (serialized.length > 5000) {
+    throw apiError_("INVALID_CUSTOM_PRODUCTS", "savedCustomProducts is too large.");
+  }
+  return serialized;
+}
+
+function createSeller_(payload) {
+  const sellerInput = payload && payload.seller;
+  if (!sellerInput) throw apiError_("INVALID_SELLER", "Seller is required.");
+
+  const result = withScriptLock_(() => {
+    const sheet = getSheet_("Sellers");
+    ensureSheetHeaders_("Sellers", sheet);
+    const sellers = readObjects_("Sellers");
+    assertAdminActorFromRows_(sellers, payload.actor);
+    const name = sanitizeRequiredText_(sellerInput.name, "seller.name", 120);
+    const role = validateEnum_(sellerInput.role || "Seller", ["Seller", "Manager", "Admin"], "seller.role");
+    const pin = validateSellerPin_(sellerInput.pin, true);
+    assertUniqueSellerName_(sellers, name, "");
+
+    const credentials = createSellerPinCredentials_(pin);
+    const seller = {
+      id: getNextSellerId_(sellers),
+      name,
+      role,
+      todayOrders: 0,
+      pin: "",
+      pinHash: credentials.pinHash,
+      pinSalt: credentials.pinSalt,
+      active: true,
+    };
+    upsertRow_("Sellers", "id", seller);
+    return { ok: true, entityType: "seller", id: seller.id, seller: toPublicSeller_(seller) };
+  });
+
+  clearLoginSellersCache_();
+  return result;
+}
+
+function updateSeller_(payload) {
+  const sellerInput = payload && payload.seller;
+  if (!sellerInput) throw apiError_("INVALID_SELLER", "Seller is required.");
+
+  const result = withScriptLock_(() => {
+    const sheet = getSheet_("Sellers");
+    ensureSheetHeaders_("Sellers", sheet);
+    const sellers = readObjects_("Sellers");
+    const sellerId = validateId_(sellerInput.id, "seller.id");
+    const actorId = assertAdminActorFromRows_(sellers, payload.actor);
+    const current = sellers.find((seller) => String(seller.id) === sellerId);
+    if (!current) throw apiError_("SELLER_NOT_FOUND", "Seller not found.");
+
+    const name = sanitizeRequiredText_(sellerInput.name, "seller.name", 120);
+    const role = validateEnum_(sellerInput.role || current.role || "Seller", ["Seller", "Manager", "Admin"], "seller.role");
+    if (sellerId === actorId && (name !== String(current.name || "") || role !== String(current.role || "Seller"))) {
+      throw apiError_("CANNOT_MODIFY_SELF", "Sign in with another Admin to change your own name or role.");
+    }
+    assertUniqueSellerName_(sellers, name, sellerId);
+    assertLastAdminRemains_(sellers, current, role, isActive_(current));
+
+    const pin = validateSellerPin_(sellerInput.pin, false);
+    if (!pin && (!current.pinHash || !current.pinSalt)) {
+      throw apiError_("INVALID_PIN", "Set a new PIN before saving this legacy seller.");
+    }
+    const credentials = pin ? createSellerPinCredentials_(pin) : null;
+    const seller = {
+      ...current,
+      id: sellerId,
+      name,
+      role,
+      pin: "",
+      pinHash: credentials ? credentials.pinHash : current.pinHash,
+      pinSalt: credentials ? credentials.pinSalt : current.pinSalt,
+      active: isActive_(current),
+    };
+    upsertRow_("Sellers", "id", seller);
+    return { ok: true, entityType: "seller", id: seller.id, seller: toPublicSeller_(seller) };
+  });
+
+  clearLoginSellersCache_();
+  return result;
+}
+
+function setSellerActive_(payload) {
+  const result = withScriptLock_(() => {
+    const sheet = getSheet_("Sellers");
+    ensureSheetHeaders_("Sellers", sheet);
+    const sellers = readObjects_("Sellers");
+    const sellerId = validateId_(payload && payload.id, "seller.id");
+    const actorId = assertAdminActorFromRows_(sellers, payload && payload.actor);
+    if (typeof payload.active !== "boolean") {
+      throw apiError_("INVALID_SELLER", "Seller active state must be boolean.");
+    }
+
+    const current = sellers.find((seller) => String(seller.id) === sellerId);
+    if (!current) throw apiError_("SELLER_NOT_FOUND", "Seller not found.");
+    if (sellerId === actorId && payload.active === false) {
+      throw apiError_("CANNOT_MODIFY_SELF", "You cannot deactivate your own account.");
+    }
+    assertLastAdminRemains_(sellers, current, current.role || "Seller", payload.active);
+
+    const seller = { ...current, active: payload.active };
+    upsertRow_("Sellers", "id", { id: sellerId, active: payload.active });
+    return { ok: true, entityType: "seller", id: sellerId, seller: toPublicSeller_(seller) };
+  });
+
+  clearLoginSellersCache_();
+  return result;
+}
+
+function validateSellerPin_(value, required) {
+  const pin = String(value || "").trim();
+  if (!pin && !required) return "";
   if (!/^\d{4,12}$/.test(pin)) {
     throw apiError_("INVALID_PIN", "PIN must contain 4-12 digits.");
   }
-  const credentials = createSellerPinCredentials_(pin);
-  return {
-    ...seller,
-    id: validateId_(seller.id, "seller.id"),
-    name: sanitizeRequiredText_(seller.name, "seller.name", 120),
-    role: validateEnum_(seller.role || "Seller", ["Seller", "Manager", "Admin"], "seller.role"),
-    pin: "",
-    pinHash: credentials.pinHash,
-    pinSalt: credentials.pinSalt,
-    todayOrders: Math.max(0, Number(seller.todayOrders || 0)),
-    active: seller.active !== false,
-  };
+  return pin;
+}
+
+function validateActorSellerId_(actor) {
+  return validateId_(actor && actor.sellerId, "actor.sellerId");
+}
+
+function assertAdminActorFromRows_(sellers, actor) {
+  const actorId = assertActiveActorFromRows_(sellers, actor);
+  const currentActor = sellers.find((seller) => String(seller.id) === actorId);
+  if (String(currentActor.role) !== "Admin") {
+    throw apiError_("FORBIDDEN", "Admin permission is required.");
+  }
+  return actorId;
+}
+
+function assertActiveActorFromRows_(sellers, actor) {
+  const actorId = validateActorSellerId_(actor);
+  const currentActor = sellers.find((seller) => String(seller.id) === actorId);
+  if (!currentActor || !isActive_(currentActor)) {
+    throw apiError_("FORBIDDEN", "Active seller permission is required.");
+  }
+  return actorId;
+}
+
+function normalizeSellerName_(value) {
+  return String(value || "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function assertUniqueSellerName_(sellers, name, excludedId) {
+  const normalizedName = normalizeSellerName_(name);
+  const duplicate = sellers.some((seller) =>
+    String(seller.id) !== String(excludedId || "") && normalizeSellerName_(seller.name) === normalizedName
+  );
+  if (duplicate) throw apiError_("SELLER_NAME_EXISTS", "Seller name already exists.");
+}
+
+function assertLastAdminRemains_(sellers, current, nextRole, nextActive) {
+  if (String(current.role || "Seller") !== "Admin" || !isActive_(current)) return;
+  if (nextRole === "Admin" && nextActive !== false) return;
+
+  const activeAdmins = sellers.filter((seller) => isActive_(seller) && String(seller.role) === "Admin");
+  if (activeAdmins.length <= 1) {
+    throw apiError_("LAST_ADMIN_REQUIRED", "At least one active Admin is required.");
+  }
+}
+
+function getNextSellerId_(sellers) {
+  const max = sellers.reduce((highest, seller) => {
+    const match = /^S(\d+)$/.exec(String(seller.id || ""));
+    return match ? Math.max(highest, Number(match[1])) : highest;
+  }, 0);
+  return `S${String(max + 1).padStart(3, "0")}`;
 }
 
 function createSellerPinCredentials_(pin) {
@@ -1038,6 +1739,13 @@ function assertVersion_(current, expectedUpdatedAt) {
   }
 }
 
+function assertEntityVersion_(current, expectedUpdatedAt, requiredCode, conflictCode) {
+  if (!expectedUpdatedAt) throw apiError_(requiredCode, "Entity version is required.");
+  if (current.updatedAt && String(current.updatedAt) !== String(expectedUpdatedAt)) {
+    throw apiError_(conflictCode, "Pork receipt was updated by another device. Reload before saving.");
+  }
+}
+
 function apiError_(code, message) {
   const error = new Error(message);
   error.code = code;
@@ -1048,21 +1756,36 @@ function getPublicErrorMessage_(error) {
   const publicCodes = {
     UNKNOWN_ACTION: true,
     UNAUTHORIZED: true,
+    FORBIDDEN: true,
     SERVER_NOT_CONFIGURED: true,
     INVALID_CREDENTIALS: true,
     INVALID_ORDER: true,
     INVALID_ITEMS: true,
+    INVALID_SELLER: true,
+    INVALID_CUSTOM_PRODUCTS: true,
     INVALID_ID: true,
     INVALID_ENUM: true,
     INVALID_NUMBER: true,
     REQUIRED_FIELD: true,
     TEXT_TOO_LONG: true,
     INVALID_PIN: true,
+    SELLER_NOT_FOUND: true,
+    SELLER_NAME_EXISTS: true,
+    CANNOT_MODIFY_SELF: true,
+    LAST_ADMIN_REQUIRED: true,
     ORDER_CONFLICT: true,
     ORDER_NOT_FOUND: true,
     PRODUCT_NOT_FOUND: true,
+    PRODUCT_NAME_EXISTS: true,
+    PRODUCT_NAME_INACTIVE: true,
     CUSTOMER_NOT_FOUND: true,
     ORDER_VERSION_REQUIRED: true,
+    INVALID_RECEIPT: true,
+    INVALID_MONTH: true,
+    INVALID_DATE: true,
+    RECEIPT_CONFLICT: true,
+    RECEIPT_NOT_FOUND: true,
+    RECEIPT_VERSION_REQUIRED: true,
   };
   return publicCodes[error.code] ? String(error.message || "Request failed.") : "Request failed.";
 }
@@ -1075,7 +1798,7 @@ function sanitizeAuditCell_(value, maxLength) {
   return text;
 }
 
-function audit_(action, ok, entityType, entityId, code) {
+function audit_(action, ok, entityType, entityId, code, actorId) {
   try {
     withScriptLock_(() => {
       const spreadsheet = getSpreadsheet_();
@@ -1088,6 +1811,7 @@ function audit_(action, ok, entityType, entityId, code) {
         sanitizeAuditCell_(entityType, 80),
         sanitizeAuditCell_(entityId, 120),
         sanitizeAuditCell_(code, 80),
+        sanitizeAuditCell_(actorId || "", 120),
       ]);
     });
   } catch (ignored) {
@@ -1205,6 +1929,7 @@ function getDefaultCellValue_(sheetName, header) {
   if (header === "active") return true;
   if (header === "customPrices") return "{}";
   if (header === "savedProducts") return "[]";
+  if (header === "savedCustomProducts") return "[]";
   if (header === "createdAt" || header === "updatedAt") return "";
   if (header === "todayOrders") return 0;
   if (header === "phone") return "-";

@@ -1,4 +1,6 @@
-const REQUEST_TIMEOUT_MS = 25_000;
+import { randomUUID } from "node:crypto";
+
+const REQUEST_TIMEOUT_MS = 50_000;
 
 export function assertAppsScriptConfigured() {
   if (!process.env.GOOGLE_SCRIPT_URL || !process.env.GOOGLE_SCRIPT_TOKEN) {
@@ -12,6 +14,8 @@ export function assertAppsScriptConfigured() {
 export async function callAppsScript(action, payload = {}) {
   assertAppsScriptConfigured();
 
+  const requestId = randomUUID();
+  const startedAt = Date.now();
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
@@ -47,26 +51,68 @@ export async function callAppsScript(action, payload = {}) {
       throw error;
     }
 
+    logRequest({
+      action,
+      requestId,
+      result: "ok",
+      durationMs: Date.now() - startedAt,
+      upstreamDurationMs: data?.durationMs,
+    });
     return data;
   } catch (error) {
     if (error?.name === "AbortError") {
       const timeoutError = new Error("Google Sheets request timed out.");
       timeoutError.code = "UPSTREAM_TIMEOUT";
       timeoutError.statusCode = 504;
+      logRequest({
+        action,
+        requestId,
+        result: "timeout",
+        code: timeoutError.code,
+        durationMs: Date.now() - startedAt,
+      });
       throw timeoutError;
     }
+    logRequest({
+      action,
+      requestId,
+      result: "error",
+      code: String(error?.code || "UPSTREAM_ERROR"),
+      durationMs: Date.now() - startedAt,
+    });
     throw error;
   } finally {
     clearTimeout(timeoutId);
   }
 }
 
+function logRequest(entry) {
+  const normalized = {
+    event: "apps_script_request",
+    action: String(entry.action || "unknown"),
+    requestId: entry.requestId,
+    result: entry.result,
+    code: entry.code,
+    durationMs: Number(entry.durationMs || 0),
+    upstreamDurationMs: Number.isFinite(Number(entry.upstreamDurationMs))
+      ? Number(entry.upstreamDurationMs)
+      : undefined,
+  };
+  const write = entry.result === "ok" ? console.info : console.warn;
+  write(JSON.stringify(normalized));
+}
+
 function mapUpstreamStatus(code) {
   if (code === "UNAUTHORIZED") return 502;
   if (code === "SERVER_NOT_CONFIGURED") return 503;
   if (code === "INVALID_CREDENTIALS") return 401;
+  if (code === "FORBIDDEN") return 403;
   if (code === "ORDER_CONFLICT") return 409;
-  if (code === "ORDER_NOT_FOUND" || code === "PRODUCT_NOT_FOUND") return 404;
+  if (code === "ORDER_VERSION_REQUIRED") return 400;
+  if (code === "SELLER_NAME_EXISTS") return 409;
+  if (code === "PRODUCT_NAME_EXISTS" || code === "PRODUCT_NAME_INACTIVE") return 409;
+  if (code === "ORDER_NOT_FOUND" || code === "PRODUCT_NOT_FOUND" || code === "SELLER_NOT_FOUND") return 404;
+  if (code === "CANNOT_MODIFY_SELF" || code === "LAST_ADMIN_REQUIRED") return 400;
   if (String(code || "").startsWith("INVALID_") || code === "REQUIRED_FIELD" || code === "TEXT_TOO_LONG") {
     return 400;
   }

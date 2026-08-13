@@ -11,21 +11,21 @@ export function BarChart({
 }) {
   const maxValue = Math.max(...data.map((item) => item.value), 1);
   return (
-    <div className="space-y-4">
+    <div className="space-y-2 sm:space-y-4">
       {data.map((item) => {
         const width = Math.max(8, (item.value / maxValue) * 100);
         return (
           <div key={item.label}>
-            <div className="mb-2 flex items-center justify-between gap-3">
+            <div className="mb-1 flex items-center justify-between gap-2 sm:mb-2 sm:gap-3">
               <div>
-                <p className="font-black">{item.label}</p>
+                <p className="text-xs font-black sm:text-base">{item.label}</p>
                 {showKg
-                  ? <p className="text-xs text-[#777]">{item.kg.toFixed(3)} กก.</p>
-                  : <p className="text-xs text-[#777]">{item.count || 0} {subLabel}</p>}
+                  ? <p className="text-[9px] text-[#777] sm:text-xs">{item.kg.toFixed(3)} กก.</p>
+                  : <p className="text-[9px] text-[#777] sm:text-xs">{item.count || 0} {subLabel}</p>}
               </div>
-              <b style={{ color }}>{valuePrefix}{item.value.toLocaleString()}{valueSuffix}</b>
+              <b className="text-xs sm:text-base" style={{ color }}>{valuePrefix}{item.value.toLocaleString()}{valueSuffix}</b>
             </div>
-            <div className="h-4 overflow-hidden rounded-full bg-[#F1F1F1]">
+            <div className="h-2 overflow-hidden rounded-full bg-[#F1F1F1] sm:h-4">
               <div
                 className="h-full rounded-full transition-all"
                 style={{ width: `${width}%`, backgroundColor: color }}
@@ -51,12 +51,12 @@ export function DonutChart({ data, centerLabel, centerValue }) {
   return (
     <div className="grid gap-3 md:grid-cols-[140px_1fr] md:items-center lg:gap-5 lg:grid-cols-[180px_1fr]">
       <div
-        className="relative mx-auto h-32 w-32 rounded-full lg:h-44 lg:w-44"
+        className="relative mx-auto h-24 w-24 rounded-full sm:h-32 sm:w-32 lg:h-44 lg:w-44"
         style={{ background: `conic-gradient(${segments})` }}
       >
-        <div className="absolute inset-5 flex flex-col items-center justify-center rounded-full bg-white text-center shadow-inner lg:inset-6">
+        <div className="absolute inset-4 flex flex-col items-center justify-center rounded-full bg-white text-center shadow-inner sm:inset-5 lg:inset-6">
           <p className="text-[10px] font-bold text-[#777] lg:text-xs">{centerLabel}</p>
-          <p className="mt-1 text-base font-black text-[#96342F] lg:text-xl">{centerValue}</p>
+          <p className="mt-0.5 text-sm font-black text-[#96342F] sm:mt-1 sm:text-base lg:text-xl">{centerValue}</p>
         </div>
       </div>
       <div className="space-y-2 lg:space-y-3">
@@ -90,7 +90,7 @@ export function HorizontalStatusChart({ data }) {
       {data.map((item) => {
         const width = Math.max(8, (item.value / total) * 100);
         return (
-          <div key={item.label} className="rounded-xl bg-[#F7F7F7] p-3 lg:rounded-2xl lg:p-4">
+          <div key={item.label} className="rounded-lg bg-[#F7F7F7] p-2 sm:rounded-xl sm:p-3 lg:rounded-2xl lg:p-4">
             <div className="mb-1.5 flex items-center justify-between lg:mb-2">
               <div className="flex items-center gap-2 lg:gap-3">
                 <span className="h-2.5 w-2.5 rounded-full lg:h-3 lg:w-3" style={{ backgroundColor: item.color }} />
@@ -149,8 +149,8 @@ export function MiniLineChart({ data }) {
 
   return (
     <div>
-      <div className="rounded-xl border border-[#ECECEC] bg-white p-3 lg:rounded-2xl lg:p-5">
-        <div className="mb-3 flex flex-col gap-2 lg:mb-4 lg:flex-row lg:items-stretch lg:justify-between lg:gap-3">
+      <div className="rounded-lg border border-[#ECECEC] bg-white p-2 sm:rounded-xl sm:p-3 lg:rounded-2xl lg:p-5">
+        <div className="mb-2 flex flex-col gap-1.5 sm:mb-3 sm:gap-2 lg:mb-4 lg:flex-row lg:items-stretch lg:justify-between lg:gap-3">
           <div className="grid flex-1 gap-2 sm:grid-cols-3 lg:gap-3">
             <InfoBox label="รวมช่วงนี้" value={`฿${total.toLocaleString()}`} />
             <InfoBox label="จุดสูงสุด" value={best.label} />
@@ -164,7 +164,7 @@ export function MiniLineChart({ data }) {
         <div className="w-full overflow-hidden">
           <svg
             viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-            className="h-auto max-h-[220px] w-full lg:max-h-[292px]"
+            className="h-auto max-h-[170px] w-full sm:max-h-[220px] lg:max-h-[292px]"
             preserveAspectRatio="xMidYMid meet"
             role="img"
             aria-label="กราฟยอดขาย"

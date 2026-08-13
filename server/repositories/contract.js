@@ -1,0 +1,53 @@
+export const AUTH_DATA_ACTIONS = Object.freeze([
+  "getLoginSellers",
+  "loginSeller",
+  "getInitialData",
+]);
+
+export const POS_ACTION_ROLES = Object.freeze({
+  getInitialData: ["Seller", "Manager", "Admin"],
+  getSellers: ["Admin"],
+  createOrder: ["Seller", "Manager", "Admin"],
+  updateOrder: ["Seller", "Manager", "Admin"],
+  updateOrderStatus: ["Seller", "Manager", "Admin"],
+  deleteOrder: ["Seller", "Manager", "Admin"],
+  getPorkReceipts: ["Manager", "Admin"],
+  createPorkReceipt: ["Manager", "Admin"],
+  updatePorkReceipt: ["Manager", "Admin"],
+  deletePorkReceipt: ["Manager", "Admin"],
+  upsertCustomer: ["Seller", "Manager", "Admin"],
+  deleteCustomer: ["Manager", "Admin"],
+  createSeller: ["Admin"],
+  updateSeller: ["Admin"],
+  setSellerActive: ["Admin"],
+  deleteSeller: ["Admin"],
+  getProducts: ["Manager", "Admin"],
+  createProduct: ["Manager", "Admin"],
+  setProductActive: ["Manager", "Admin"],
+  updateProductPrice: ["Manager", "Admin"],
+});
+
+const DATA_ACTIONS = new Set([
+  ...AUTH_DATA_ACTIONS,
+  ...Object.keys(POS_ACTION_ROLES),
+]);
+
+export function assertDataAction(action) {
+  const normalizedAction = String(action || "").trim();
+  if (DATA_ACTIONS.has(normalizedAction)) return normalizedAction;
+
+  const error = new Error("Unknown action.");
+  error.code = "UNKNOWN_ACTION";
+  error.statusCode = 400;
+  throw error;
+}
+
+export function isReadDataAction(action) {
+  return [
+    "getLoginSellers",
+    "getInitialData",
+    "getSellers",
+    "getPorkReceipts",
+    "getProducts",
+  ].includes(action);
+}

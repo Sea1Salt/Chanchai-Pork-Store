@@ -1,4 +1,8 @@
-import { callAppsScript } from "../server/apps-script-client.js";
+import { executeDataAction } from "../server/repositories/index.js";
+import {
+  isReadDataAction,
+  POS_ACTION_ROLES,
+} from "../server/repositories/contract.js";
 import {
   assertBodySize,
   assertSameOrigin,
@@ -14,18 +18,6 @@ import {
   requireSession,
 } from "../server/session.js";
 
-const ACTION_ROLES = {
-  getInitialData: ["Seller", "Manager", "Admin"],
-  createOrder: ["Seller", "Manager", "Admin"],
-  updateOrder: ["Seller", "Manager", "Admin"],
-  updateOrderStatus: ["Seller", "Manager", "Admin"],
-  upsertCustomer: ["Seller", "Manager", "Admin"],
-  deleteCustomer: ["Manager", "Admin"],
-  upsertSeller: ["Admin"],
-  deleteSeller: ["Admin"],
-  updateProductPrice: ["Manager", "Admin"],
-};
-
 export default async function handler(req, res) {
   try {
     if (req.method !== "POST") return methodNotAllowed(res, ["POST"]);
@@ -35,7 +27,7 @@ export default async function handler(req, res) {
     const session = requireSession(req);
     const body = readBody(req);
     const action = String(body.action || "").trim();
-    const roles = ACTION_ROLES[action];
+    const roles = POS_ACTION_ROLES[action];
     if (!roles) {
       const error = new Error("Unknown action.");
       error.code = "UNKNOWN_ACTION";
@@ -45,7 +37,7 @@ export default async function handler(req, res) {
     assertRole(session, roles);
 
     const ip = getRequestIp(req);
-    const isRead = action === "getInitialData";
+    const isRead = isReadDataAction(action);
     assertRateLimit(
       `pos:${isRead ? "read" : "write"}:${session.sellerId}:${ip}`,
       isRead
@@ -54,7 +46,7 @@ export default async function handler(req, res) {
     );
 
     const payload = buildUpstreamPayload(action, body, session);
-    const data = await callAppsScript(action, payload);
+    const data = await executeDataAction(action, payload);
     return sendJson(res, 200, filterResponse(action, data));
   } catch (error) {
     return sendError(res, error);
@@ -74,6 +66,14 @@ function buildUpstreamPayload(action, body, session) {
     };
   }
 
+  if ((action === "createPorkReceipt" || action === "updatePorkReceipt") && payload.receipt) {
+    payload.receipt = {
+      ...payload.receipt,
+      receiverId: session.sellerId,
+      receiverName: session.name,
+    };
+  }
+
   payload.actor = {
     sellerId: session.sellerId,
     name: session.name,
@@ -83,7 +83,7 @@ function buildUpstreamPayload(action, body, session) {
 }
 
 function filterResponse(action, data) {
-  if (action !== "getInitialData") return data;
+  if (action !== "getInitialData" && action !== "getSellers") return data;
   return {
     ...data,
     sellers: (data.sellers || []).map((seller) => ({
@@ -91,6 +91,7 @@ function filterResponse(action, data) {
       name: String(seller.name || ""),
       role: String(seller.role || "Seller"),
       todayOrders: Number(seller.todayOrders || 0),
+      ...(action === "getSellers" ? { active: seller.active !== false } : {}),
     })),
   };
 }

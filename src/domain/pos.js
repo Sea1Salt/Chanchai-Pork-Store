@@ -55,6 +55,47 @@ export function serializeSavedProductIds(productIds) {
   return JSON.stringify(productIds || []);
 }
 
+export function parseSavedCustomProducts(value) {
+  const parsed = Array.isArray(value) ? value : safeJsonParse(value, []);
+  if (!Array.isArray(parsed)) return [];
+
+  const seen = new Set();
+  return parsed.reduce((items, item) => {
+    if (items.length >= 50) return items;
+    if (!item || typeof item !== "object") return items;
+
+    const id = String(item.id || "").trim();
+    const name = String(item.name || "").trim().replace(/\s+/g, " ");
+    if (
+      !/^CUSTOM_[A-Za-z0-9_-]+$/.test(id) ||
+      id.length > 80 ||
+      !name ||
+      name.length > 160 ||
+      seen.has(id)
+    ) {
+      return items;
+    }
+
+    seen.add(id);
+    items.push({
+      id,
+      name,
+      price: 0,
+      basePrice: 0,
+      category: "other",
+      imageKey: "processed",
+      imageUrl: "",
+      isCustomItem: true,
+    });
+    return items;
+  }, []);
+}
+
+export function serializeSavedCustomProducts(products) {
+  const savedProducts = parseSavedCustomProducts(products).map(({ id, name }) => ({ id, name }));
+  return JSON.stringify(savedProducts);
+}
+
 export function normalizeProfileName(value) {
   return String(value || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("th-TH");
 }
@@ -68,12 +109,22 @@ export function readSavedProductIds(customer = {}) {
   return parseSavedProductIds(rawCustomPrices.__savedProducts);
 }
 
-export function parseAmountExpression(value) {
-  return String(value || "")
+function parsePositiveExpression(value) {
+  const total = String(value || "")
     .split("+")
     .map((part) => Number(part.replace(/[^0-9.]/g, "")))
     .filter((amount) => Number.isFinite(amount) && amount > 0)
     .reduce((sum, amount) => sum + amount, 0);
+
+  return Math.round(total * 1_000_000) / 1_000_000;
+}
+
+export function parseAmountExpression(value) {
+  return parsePositiveExpression(value);
+}
+
+export function parseWeightExpression(value) {
+  return parsePositiveExpression(value);
 }
 
 export function parsePositiveNumber(value) {
@@ -93,7 +144,7 @@ export function getOrderLineDrivers(line = {}) {
 export function calculateOrderLine(line = {}) {
   const drivers = getOrderLineDrivers(line);
   let amount = parseAmountExpression(line.amount);
-  let weight = parsePositiveNumber(line.weight);
+  let weight = parseWeightExpression(line.weight);
   let price = parsePositiveNumber(line.price);
   let mode = "manual";
 
@@ -151,6 +202,7 @@ export function normalizeCustomers(rows = []) {
     note: String(customer.note || ""),
     customPrices: parseCustomPrices(customer.customPrices),
     savedProductIds: readSavedProductIds(customer),
+    savedCustomProducts: parseSavedCustomProducts(customer.savedCustomProducts),
   }));
 }
 

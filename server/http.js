@@ -12,11 +12,24 @@ export function sendJson(res, statusCode, data) {
 export function sendError(res, error) {
   const statusCode = Number(error?.statusCode) || 500;
   const exposeMessage = statusCode >= 400 && statusCode < 500;
+  const safeServerMessage = getSafeServerErrorMessage(error?.code);
   return sendJson(res, statusCode, {
     ok: false,
     code: error?.code || "INTERNAL_ERROR",
-    error: exposeMessage ? String(error?.message || "Request failed.") : "Request failed.",
+    error: exposeMessage
+      ? String(error?.message || "Request failed.")
+      : safeServerMessage,
   });
+}
+
+function getSafeServerErrorMessage(code) {
+  const messages = {
+    SERVER_NOT_CONFIGURED: "ระบบยังตั้งค่าการเชื่อมต่อฐานข้อมูลไม่ครบ",
+    UPSTREAM_TIMEOUT: "ฐานข้อมูลตอบช้าเกินกำหนด กรุณาลองใหม่",
+    UPSTREAM_INVALID_RESPONSE: "ฐานข้อมูลตอบกลับไม่สมบูรณ์ กรุณาลองใหม่",
+    UPSTREAM_REQUEST_FAILED: "ไม่สามารถอ่านข้อมูลจากฐานข้อมูลได้ กรุณาลองใหม่",
+  };
+  return messages[String(code || "")] || "ระบบขัดข้องชั่วคราว กรุณาลองใหม่";
 }
 
 export function methodNotAllowed(res, allowedMethods) {

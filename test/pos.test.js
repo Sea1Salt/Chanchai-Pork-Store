@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import {
   buildCalendarDays,
   calculateOrderLine,
@@ -10,6 +11,14 @@ import {
   parseAmountExpression,
   parseSavedProductIds,
 } from "../src/domain/pos.js";
+import {
+  buildReceiptItems,
+  getNextReceiptId,
+  getReceiptDateKey,
+  normalizePorkReceipts,
+  receiptItemsAreValid,
+  summarizeReceiptItems,
+} from "../src/features/receiving/receivingDomain.js";
 
 test("calculateOrderLine derives weight from amount and price", () => {
   const result = calculateOrderLine({
@@ -73,4 +82,54 @@ test("calendar includes leading placeholders and day summaries", () => {
   assert.equal(days.filter((day) => day === null).length, 3);
   assert.equal(julyFifth.isToday, true);
   assert.deepEqual(julyFifth.summary, { count: 2 });
+});
+
+test("pork receipt ids increment within the receiving date", () => {
+  const date = new Date(2026, 7, 12, 10, 0, 0);
+  assert.equal(getNextReceiptId([
+    { receiptId: "RCV-20260812-001", receivedAt: date.toISOString() },
+    { receiptId: "RCV-20260812-004", receivedAt: date.toISOString() },
+  ], date), "RCV-20260812-005");
+});
+
+test("receiving items reuse the dynamic three-field calculator", () => {
+  const items = buildReceiptItems([{ id: "P001", name: "สามชั้น" }], {
+    P001: { amount: "100+50", weight: "1+0.5", price: "", drivers: ["amount", "weight"] },
+  });
+  assert.equal(items[0].amount, 150);
+  assert.equal(items[0].weight, 1.5);
+  assert.equal(items[0].unitCost, 100);
+  assert.equal(receiptItemsAreValid(items), true);
+  assert.deepEqual(summarizeReceiptItems(items), { totalCost: 150, totalWeight: 1.5 });
+});
+
+test("invalid receiving lines cannot be saved", () => {
+  assert.equal(receiptItemsAreValid([{ amount: 100, weight: 0, unitCost: 100 }]), false);
+  assert.equal(receiptItemsAreValid([]), false);
+});
+
+test("pork receipts normalize sheet values without product images", () => {
+  const [receipt] = normalizePorkReceipts([{ receiptId: "RCV-20260812-001", receivedAt: "2026-08-12T03:00:00.000Z", totalCost: "250", totalWeight: "2.5", items: [{ productId: "P001", name: "สามชั้น", amount: "250", weight: "2.5", unitCost: "100", customItem: "false" }] }]);
+  assert.equal(getReceiptDateKey(receipt), "2026-08-12");
+  assert.equal(receipt.totalCost, 250);
+  assert.equal(receipt.items[0].unitCost, 100);
+  assert.equal(receipt.items[0].customItem, false);
+});
+
+test("Apps Script receiving save distinguishes create from update by version", () => {
+  const script = fs.readFileSync(new URL("../apps-script/Code.gs", import.meta.url), "utf8");
+  assert.match(script, /const isUpdate = Boolean\(expectedUpdatedAt\)/);
+  assert.match(script, /if \(isUpdate && !existing\) throw apiError_\("RECEIPT_NOT_FOUND"/);
+  assert.doesNotMatch(script, /if \(receipt\.receiptId && !existing\) throw apiError_\("RECEIPT_NOT_FOUND"/);
+});
+
+test("Apps Script product catalog supports permanent other products safely", () => {
+  const script = fs.readFileSync(new URL("../apps-script/Code.gs", import.meta.url), "utf8");
+  assert.match(script, /Products: \["id", "name", "price", "imageKey", "category", "active"\]/);
+  assert.match(script, /function createProduct_\(payload\)/);
+  assert.match(script, /function setProductActive_\(payload\)/);
+  assert.match(script, /generateProductId_\(products\)/);
+  assert.match(script, /normalizeProductName_\(product\.name\) === normalizedName/);
+  assert.match(script, /category: currentProduct\.category \|\| inferProductCategory_\(productId\)/);
+  assert.match(script, /active: currentProduct\.active/);
 });

@@ -1,4 +1,7 @@
-import { callAppsScript } from "../server/apps-script-client.js";
+import {
+  dataBackendSupportsLegacyAuth,
+  executeDataAction,
+} from "../server/repositories/index.js";
 import {
   assertBodySize,
   assertSameOrigin,
@@ -16,16 +19,48 @@ import {
 } from "../server/session.js";
 
 let legacyBackendDetected = false;
+let loginSellerCache = {
+  sellers: [],
+  expiresAt: 0,
+  staleUntil: 0,
+};
+
+const LOGIN_SELLER_CACHE_TTL_MS = 5 * 60_000;
+const LOGIN_SELLER_STALE_TTL_MS = 30 * 60_000;
+const AUTH_READ_RETRY_DELAY_MS = 350;
+const AUTH_READ_RETRY_MAX_FIRST_ATTEMPT_MS = 15_000;
+const TRANSIENT_UPSTREAM_CODES = new Set([
+  "UPSTREAM_INVALID_RESPONSE",
+  "UPSTREAM_REQUEST_FAILED",
+  "INTERNAL_ERROR",
+]);
 
 export default async function handler(req, res) {
   try {
     if (req.method === "GET") {
       assertRateLimit(`auth-state:${getRequestIp(req)}`, { limit: 60, windowMs: 60_000 });
+      const session = readSession(req);
+
+      if (session) {
+        return sendJson(res, 200, {
+          ok: true,
+          sellers: [{
+            id: session.sellerId,
+            name: session.name,
+            role: session.role,
+            todayOrders: 0,
+          }],
+          session,
+          initialData: null,
+        });
+      }
+
       const sellers = await loadLoginSellers();
       return sendJson(res, 200, {
         ok: true,
         sellers,
-        session: readSession(req),
+        session: null,
+        initialData: null,
       });
     }
 
@@ -45,7 +80,7 @@ export default async function handler(req, res) {
         throw error;
       }
 
-      const authenticated = await authenticateWithAppsScript(sellerId, pin);
+      const authenticated = await authenticateWithRepository(sellerId, pin);
       setSessionCookie(req, res, authenticated.seller);
       return sendJson(res, 200, {
         ok: true,
@@ -67,29 +102,85 @@ export default async function handler(req, res) {
 }
 
 async function loadLoginSellers() {
-  if (legacyBackendDetected && process.env.ALLOW_LEGACY_APPS_SCRIPT === "1") {
-    const data = await callAppsScript("getInitialData");
+  const now = Date.now();
+  if (loginSellerCache.sellers.length > 0 && loginSellerCache.expiresAt > now) {
+    return loginSellerCache.sellers;
+  }
+
+  try {
+    const sellers = await fetchLoginSellers();
+    loginSellerCache = {
+      sellers,
+      expiresAt: now + LOGIN_SELLER_CACHE_TTL_MS,
+      staleUntil: now + LOGIN_SELLER_STALE_TTL_MS,
+    };
+    return sellers;
+  } catch (error) {
+    if (loginSellerCache.sellers.length > 0 && loginSellerCache.staleUntil > now) {
+      console.warn(JSON.stringify({
+        event: "login_seller_cache_fallback",
+        result: "stale",
+        code: String(error?.code || "UPSTREAM_ERROR"),
+      }));
+      return loginSellerCache.sellers;
+    }
+    throw error;
+  }
+}
+
+async function fetchLoginSellers() {
+  if (legacyBackendDetected && canUseLegacyBackendFallback()) {
+    const data = await callAuthRead("getInitialData");
     return (data.sellers || []).map(toPublicSeller);
   }
 
   try {
-    const data = await callAppsScript("getLoginSellers");
+    const data = await callAuthRead("getLoginSellers");
     return (data.sellers || []).map(toPublicSeller);
   } catch (error) {
     if (!canUseLegacyBackend(error)) throw error;
     legacyBackendDetected = true;
-    const data = await callAppsScript("getInitialData");
+    const data = await callAuthRead("getInitialData");
     return (data.sellers || []).map(toPublicSeller);
   }
 }
 
-async function authenticateWithAppsScript(sellerId, pin) {
-  if (legacyBackendDetected && process.env.ALLOW_LEGACY_APPS_SCRIPT === "1") {
-    return authenticateFromLegacyInitialData(await callAppsScript("getInitialData"), sellerId, pin);
+async function callAuthRead(action) {
+  const startedAt = Date.now();
+  try {
+    return await executeDataAction(action);
+  } catch (error) {
+    const elapsedMs = Date.now() - startedAt;
+    if (!isFastTransientUpstreamError(error, elapsedMs)) throw error;
+
+    console.warn(JSON.stringify({
+      event: "auth_read_retry",
+      action,
+      code: String(error?.code || "UPSTREAM_ERROR"),
+      firstAttemptMs: elapsedMs,
+    }));
+    await delay(AUTH_READ_RETRY_DELAY_MS);
+    return executeDataAction(action);
+  }
+}
+
+function isFastTransientUpstreamError(error, elapsedMs) {
+  if (elapsedMs > AUTH_READ_RETRY_MAX_FIRST_ATTEMPT_MS) return false;
+  if (TRANSIENT_UPSTREAM_CODES.has(String(error?.code || ""))) return true;
+  return error?.name === "TypeError";
+}
+
+function delay(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function authenticateWithRepository(sellerId, pin) {
+  if (legacyBackendDetected && canUseLegacyBackendFallback()) {
+    return authenticateFromLegacyInitialData(await executeDataAction("getInitialData"), sellerId, pin);
   }
 
   try {
-    const data = await callAppsScript("loginSeller", { sellerId, pin });
+    const data = await executeDataAction("loginSeller", { sellerId, pin });
     return {
       seller: toPublicSeller(data.seller),
       initialData: sanitizeInitialData(data.initialData),
@@ -97,7 +188,7 @@ async function authenticateWithAppsScript(sellerId, pin) {
   } catch (error) {
     if (!canUseLegacyBackend(error)) throw error;
     legacyBackendDetected = true;
-    return authenticateFromLegacyInitialData(await callAppsScript("getInitialData"), sellerId, pin);
+    return authenticateFromLegacyInitialData(await executeDataAction("getInitialData"), sellerId, pin);
   }
 }
 
@@ -117,8 +208,12 @@ function authenticateFromLegacyInitialData(data, sellerId, pin) {
   };
 }
 
+function canUseLegacyBackendFallback() {
+  return dataBackendSupportsLegacyAuth() && process.env.ALLOW_LEGACY_APPS_SCRIPT === "1";
+}
+
 function canUseLegacyBackend(error) {
-  return process.env.ALLOW_LEGACY_APPS_SCRIPT === "1" && error?.code === "UNKNOWN_ACTION";
+  return canUseLegacyBackendFallback() && error?.code === "UNKNOWN_ACTION";
 }
 
 function toPublicSeller(seller = {}) {

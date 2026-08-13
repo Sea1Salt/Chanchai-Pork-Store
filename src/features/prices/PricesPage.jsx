@@ -1,5 +1,5 @@
-import React from "react";
-import { ArrowLeft, CalendarDays, Copy, Save, Search, X } from "lucide-react";
+import React, { useState } from "react";
+import { ArrowLeft, CalendarDays, Copy, Plus, Power, PowerOff, RefreshCw, Save, Search, X } from "lucide-react";
 import { AppShell, PageTitle } from "@/components/pos/common";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -62,8 +62,21 @@ export default function PricesPage({
   onCopyPreviousPrices,
   onSaveAllPrices,
   onSaveProductPrice,
+  catalogLoading,
+  catalogError,
+  onRetryCatalog,
+  onCreateOtherProduct,
+  onSetProductActive,
   renderProductImage,
 }) {
+  const [otherFilter, setOtherFilter] = useState("active");
+  const [showAddOther, setShowAddOther] = useState(false);
+  const [newProductName, setNewProductName] = useState("");
+  const [newProductPrice, setNewProductPrice] = useState("");
+  const [createError, setCreateError] = useState("");
+  const [createBusy, setCreateBusy] = useState(false);
+  const [statusBusyId, setStatusBusyId] = useState("");
+  const [duplicateInactive, setDuplicateInactive] = useState(null);
   const currentPriceWeek = "2026-W20";
   const currentPriceWeekLabel = formatThaiIsoWeekRange(currentPriceWeek);
   const activeCategory = categories.find((category) => category.id === selectedCategory);
@@ -73,8 +86,54 @@ export default function PricesPage({
     ? products.filter((product) => product.category === activeCategory.id)
     : [];
   const visibleProducts = isSearching
-    ? products.filter((product) => product.name.toLocaleLowerCase("th").includes(normalizedSearch))
-    : categoryProducts;
+    ? products.filter((product) => product.active !== false && product.name.toLocaleLowerCase("th").includes(normalizedSearch))
+    : categoryProducts.filter((product) => activeCategory?.id !== "other" || (otherFilter === "active" ? product.active !== false : product.active === false));
+
+  const normalizeName = (value) => String(value || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("th").normalize("NFKC");
+  const submitOtherProduct = async (event) => {
+    event.preventDefault();
+    const name = newProductName.trim();
+    const price = Number(newProductPrice);
+    setCreateError("");
+    setDuplicateInactive(null);
+    if (!name) return setCreateError("กรุณากรอกชื่อสินค้า");
+    if (name.length > 160) return setCreateError("ชื่อสินค้าต้องไม่เกิน 160 ตัวอักษร");
+    if (!Number.isFinite(price) || price <= 0) return setCreateError("ราคากลางต้องมากกว่า 0");
+    const duplicate = products.find((product) => normalizeName(product.name) === normalizeName(name));
+    if (duplicate) {
+      if (duplicate.active === false) {
+        setDuplicateInactive(duplicate);
+        return setCreateError("มีสินค้านี้อยู่แล้วแต่ปิดใช้งานอยู่");
+      }
+      return setCreateError("มีชื่อสินค้านี้อยู่แล้วใน catalog");
+    }
+    setCreateBusy(true);
+    try {
+      await onCreateOtherProduct({ name, price });
+      setNewProductName("");
+      setNewProductPrice("");
+      setShowAddOther(false);
+      setOtherFilter("active");
+    } catch (error) {
+      setCreateError(error?.message || "เพิ่มสินค้าไม่สำเร็จ");
+    } finally {
+      setCreateBusy(false);
+    }
+  };
+
+  const toggleProduct = async (product, active) => {
+    setStatusBusyId(product.id);
+    try {
+      await onSetProductActive(product.id, active);
+      if (active) setOtherFilter("active");
+      setCreateError("");
+      setDuplicateInactive(null);
+    } catch (error) {
+      setCreateError(error?.message || "เปลี่ยนสถานะสินค้าไม่สำเร็จ");
+    } finally {
+      setStatusBusyId("");
+    }
+  };
 
   return (
     <AppShell {...appShellProps}>
@@ -133,7 +192,7 @@ export default function PricesPage({
           {!activeCategory && !isSearching ? (
             <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
               {categories.map((category) => {
-                const productsInCategory = products.filter((product) => product.category === category.id);
+                const productsInCategory = products.filter((product) => product.category === category.id && product.active !== false);
                 const pricedCount = productsInCategory.filter((product) => Number(product.price || 0) > 0).length;
                 return (
                   <button
@@ -179,6 +238,21 @@ export default function PricesPage({
                   </Button>
                 </div>
               )}
+
+              {activeCategory?.id === "other" && !isSearching && (
+                <div className="mb-3 flex flex-col gap-2 rounded-xl bg-[#F8F8F8] p-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="grid grid-cols-2 rounded-lg bg-white p-1 text-xs font-black">
+                    <button type="button" onClick={() => setOtherFilter("active")} className={`rounded-md px-3 py-2 ${otherFilter === "active" ? "bg-[#96342F] text-white" : "text-[#666]"}`}>ใช้งานอยู่</button>
+                    <button type="button" onClick={() => setOtherFilter("inactive")} className={`rounded-md px-3 py-2 ${otherFilter === "inactive" ? "bg-[#96342F] text-white" : "text-[#666]"}`}>ปิดใช้งาน</button>
+                  </div>
+                  <Button onClick={() => { setShowAddOther(true); setCreateError(""); setDuplicateInactive(null); }} className="h-9 rounded-lg bg-[#96342F] text-xs font-black hover:bg-[#742622]">
+                    <Plus size={16} className="mr-1.5" /> เพิ่มอื่นๆ
+                  </Button>
+                </div>
+              )}
+
+              {catalogLoading && <div className="mb-3 rounded-xl bg-[#F8F8F8] p-3 text-center text-xs font-bold text-[#777]">กำลังโหลด catalog...</div>}
+              {catalogError && <div className="mb-3 flex items-center justify-between gap-2 rounded-xl bg-[#F8ECEB] p-3 text-xs font-bold text-[#B94A43]"><span>{catalogError}</span><button type="button" onClick={onRetryCatalog} className="inline-flex items-center gap-1 underline"><RefreshCw size={13} />ลองใหม่</button></div>}
 
               {isSearching && (
                 <p className="mb-2 px-1 text-[10px] font-bold text-[#777] lg:text-xs">
@@ -232,6 +306,18 @@ export default function PricesPage({
                           >
                             <Save className="h-3.5 w-3.5 lg:h-4 lg:w-4" strokeWidth={2.5} />
                           </button>
+                          {product.category === "other" && (
+                            <button
+                              type="button"
+                              disabled={statusBusyId === product.id}
+                              onClick={() => toggleProduct(product, product.active === false)}
+                              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition lg:h-9 lg:w-9 lg:rounded-xl ${product.active === false ? "bg-[#E9F7EF] text-[#2E8B57]" : "bg-[#F8ECEB] text-[#B94A43]"}`}
+                              title={product.active === false ? `เปิดใช้งาน ${product.name}` : `ปิดใช้งาน ${product.name}`}
+                              aria-label={product.active === false ? `เปิดใช้งาน ${product.name}` : `ปิดใช้งาน ${product.name}`}
+                            >
+                              {product.active === false ? <Power className="h-4 w-4" /> : <PowerOff className="h-4 w-4" />}
+                            </button>
+                          )}
                         </div>
                       </CardContent>
                     </Card>
@@ -248,6 +334,21 @@ export default function PricesPage({
           )}
         </CardContent>
       </Card>
+
+      {showAddOther && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/50 p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !createBusy) setShowAddOther(false); }}>
+          <form onSubmit={submitOtherProduct} role="dialog" aria-modal="true" aria-labelledby="add-other-title" className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div><p className="text-[10px] font-black uppercase tracking-[0.18em] text-[#96342F]">Other catalog</p><h2 id="add-other-title" className="text-xl font-black">เพิ่มสินค้าอื่นๆ</h2><p className="text-xs font-bold text-[#777]">รายการนี้จะบันทึกถาวรและใช้ได้ทุกหน้า</p></div>
+              <button type="button" onClick={() => setShowAddOther(false)} disabled={createBusy} className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F3F3F3]" aria-label="ปิด"><X size={18} /></button>
+            </div>
+            <label className="mt-5 block text-xs font-black">ชื่อสินค้า<Input autoFocus value={newProductName} maxLength={160} onChange={(event) => { setNewProductName(event.target.value); setCreateError(""); setDuplicateInactive(null); }} className="mt-1 h-11 rounded-xl" placeholder="เช่น อาหารทะเล" /></label>
+            <label className="mt-3 block text-xs font-black">ราคากลาง/กก.<Input value={newProductPrice} onChange={(event) => { setNewProductPrice(event.target.value.replace(/[^0-9.]/g, "")); setCreateError(""); }} inputMode="decimal" className="mt-1 h-11 rounded-xl" placeholder="0" /></label>
+            {createError && <div className="mt-3 rounded-xl bg-[#F8ECEB] p-3 text-xs font-bold text-[#B94A43]">{createError}{duplicateInactive && <button type="button" disabled={statusBusyId === duplicateInactive.id} onClick={() => toggleProduct(duplicateInactive, true).then(() => setShowAddOther(false))} className="mt-2 flex items-center gap-1 font-black underline"><Power size={14} />เปิดใช้งานรายการเดิม</button>}</div>}
+            <Button type="submit" disabled={createBusy} className="mt-5 h-11 w-full rounded-xl bg-[#96342F] font-black hover:bg-[#742622]">{createBusy ? "กำลังเพิ่ม..." : "+ เพิ่มอื่นๆ"}</Button>
+          </form>
+        </div>
+      )}
     </AppShell>
   );
 }
