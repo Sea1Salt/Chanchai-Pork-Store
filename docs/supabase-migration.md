@@ -12,6 +12,10 @@ Phase 1 introduces a provider-neutral boundary without changing production data.
 
 Do not set `DATA_BACKEND=supabase` in production yet.
 
+Staging Supabase project: `aastktqvdnxjjzefsrhv` (`Pork POS`, Singapore).
+The initial schema is applied there, but it contains no production data and is
+not connected to Vercel.
+
 ## Safety rules
 
 - Keep `SUPABASE_SERVICE_ROLE_KEY` server-only. Never use a `VITE_*` variable for it.
