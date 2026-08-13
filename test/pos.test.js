@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import vm from "node:vm";
 import {
   buildCalendarDays,
   calculateOrderLine,
@@ -147,4 +148,24 @@ test("Apps Script product catalog supports permanent other products safely", () 
   assert.match(script, /normalizeProductName_\(product\.name\) === normalizedName/);
   assert.match(script, /category: currentProduct\.category \|\| inferProductCategory_\(productId\)/);
   assert.match(script, /active: currentProduct\.active/);
+});
+
+test("Apps Script performance path reuses request data and batches writes", () => {
+  const script = fs.readFileSync(new URL("../apps-script/Code.gs", import.meta.url), "utf8");
+  assert.doesNotThrow(() => new vm.Script(script));
+  assert.match(script, /let REQUEST_CONTEXT = null/);
+  assert.match(script, /context\.spreadsheet = SpreadsheetApp\.openById/);
+  assert.match(script, /function readSheetValues_\(sheetName, providedSheet\)/);
+  assert.match(script, /sheet\.deleteRows\(groupStart, groupEnd - groupStart \+ 1\)/);
+  assert.match(script, /function updateProductPrices_\(payload\)/);
+  assert.match(script, /sheet\.getRange\(2, 1, rows\.length, headers\.length\)\.setValues\(rows\)/);
+
+  const context = vm.createContext({});
+  new vm.Script(script).runInContext(context);
+  const deleteRowGroups = vm.runInContext("deleteRowGroups_", context);
+  const deletedGroups = [];
+  deleteRowGroups({
+    deleteRows(start, count) { deletedGroups.push([start, count]); },
+  }, [2, 3, 7, 8, 9]);
+  assert.deepEqual(deletedGroups, [[7, 3], [2, 2]]);
 });

@@ -25,6 +25,7 @@ export const POS_ACTION_ROLES = Object.freeze({
   createProduct: ["Manager", "Admin"],
   setProductActive: ["Manager", "Admin"],
   updateProductPrice: ["Manager", "Admin"],
+  updateProductPrices: ["Manager", "Admin"],
 });
 
 const DATA_ACTIONS = new Set([

@@ -98,6 +98,10 @@ export async function updateProductPrice(payload) {
   return request("updateProductPrice", payload);
 }
 
+export async function updateProductPrices(products) {
+  return request("updateProductPrices", { products });
+}
+
 export async function getProducts(includeInactive = false) {
   return request("getProducts", { includeInactive });
 }

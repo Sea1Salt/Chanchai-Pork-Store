@@ -7,6 +7,7 @@ const MAX_ACTION_LENGTH = 64;
 const LOGIN_SELLERS_CACHE_KEY = "login-sellers-v1";
 const LOGIN_SELLERS_CACHE_SECONDS = 300;
 const RETIRED_PRODUCT_IDS = ["P007"];
+let REQUEST_CONTEXT = null;
 
 const API_ACTIONS = {
   getLoginSellers: true,
@@ -31,6 +32,7 @@ const API_ACTIONS = {
   createProduct: true,
   setProductActive: true,
   updateProductPrice: true,
+  updateProductPrices: true,
 };
 
 const READ_ONLY_ACTIONS = {
@@ -464,6 +466,7 @@ function doPost(event) {
 }
 
 function handleRequest_(event) {
+  resetRequestContext_();
   let action = "";
   let authorized = false;
   let actorId = "";
@@ -521,6 +524,7 @@ function dispatchAction_(action, payload) {
   if (action === "createProduct") return createProduct_(payload);
   if (action === "setProductActive") return setProductActive_(payload);
   if (action === "updateProductPrice") return updateProductPrice_(payload);
+  if (action === "updateProductPrices") return updateProductPrices_(payload);
   throw apiError_("UNKNOWN_ACTION", "Unknown action.");
 }
 
@@ -723,7 +727,7 @@ function appendNewOrderLocked_(order, ordersSheet, orderItemsSheet) {
   };
 
   const targetOrdersSheet = ordersSheet || getSheet_("Orders");
-  appendObject_(targetOrdersSheet, SHEETS.Orders, orderRow);
+  appendObject_(targetOrdersSheet, SHEETS.Orders, orderRow, "Orders");
   appendOrderItems_(order.orderId, normalizedItems, orderItemsSheet);
   return { ok: true, entityType: "order", orderId: order.orderId, updatedAt: now };
 }
@@ -732,14 +736,7 @@ function replaceOrderItems_(orderId, items) {
   const sheet = getSheet_("OrderItems");
   ensureSheetHeaders_("OrderItems", sheet);
   const headers = SHEETS.OrderItems;
-  const values = sheet.getDataRange().getValues();
-  const orderIdIndex = headers.indexOf("orderId");
-
-  for (let rowIndex = values.length - 1; rowIndex >= 1; rowIndex -= 1) {
-    if (String(values[rowIndex][orderIdIndex]) === String(orderId)) {
-      sheet.deleteRow(rowIndex + 1);
-    }
-  }
+  deleteRows_("OrderItems", "orderId", orderId, sheet);
 
   const rows = items.map((item) => headers.map((header) => {
     if (header === "orderId") return orderId;
@@ -748,6 +745,7 @@ function replaceOrderItems_(orderId, items) {
 
   if (rows.length > 0) {
     sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, headers.length).setValues(rows);
+    invalidateSheetCache_("OrderItems");
   }
 }
 
@@ -762,6 +760,7 @@ function appendOrderItems_(orderId, items, orderItemsSheet) {
 
   if (rows.length > 0) {
     sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, headers.length).setValues(rows);
+    invalidateSheetCache_("OrderItems");
   }
 }
 
@@ -785,7 +784,7 @@ function updateOrderStatus_(payload) {
 function findOrderByClientRequestId_(sheet, clientRequestId) {
   if (!clientRequestId) return null;
   const headers = SHEETS.Orders;
-  const values = sheet.getDataRange().getValues();
+  const values = readSheetValues_("Orders", sheet);
   const requestIdIndex = headers.indexOf("clientRequestId");
   if (requestIdIndex < 0) return null;
   const row = values.find((value, index) =>
@@ -968,10 +967,13 @@ function savePorkReceiptLocked_(receipt, expectedUpdatedAt, itemSheet) {
 function replacePorkReceiptItems_(receiptId, items, providedSheet) {
   const sheet = providedSheet || getSheet_("PorkReceiptItems");
   if (!providedSheet) ensureSheetHeaders_("PorkReceiptItems", sheet);
-  deleteRows_("PorkReceiptItems", "receiptId", receiptId);
+  deleteRows_("PorkReceiptItems", "receiptId", receiptId, sheet);
   const headers = SHEETS.PorkReceiptItems;
   const rows = items.map((item) => headers.map((header) => header === "receiptId" ? receiptId : (item[header] ?? "")));
-  if (rows.length > 0) sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, headers.length).setValues(rows);
+  if (rows.length > 0) {
+    sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, headers.length).setValues(rows);
+    invalidateSheetCache_("PorkReceiptItems");
+  }
 }
 
 function deletePorkReceipt_(payload) {
@@ -1075,6 +1077,60 @@ function updateProductPrice_(payload) {
       active: currentProduct.active,
     });
     return { ok: true, entityType: "product", id: productId, productId, oldPrice, newPrice };
+  });
+}
+
+function updateProductPrices_(payload) {
+  return withScriptLock_(() => {
+    assertCatalogActor_(payload && payload.actor);
+    const requestedUpdates = payload && payload.products;
+    if (!Array.isArray(requestedUpdates) || requestedUpdates.length === 0 || requestedUpdates.length > 200) {
+      throw apiError_("INVALID_ITEMS", "Product prices must contain 1-200 items.");
+    }
+
+    const seen = {};
+    const updates = requestedUpdates.map((item) => {
+      const productId = validateId_(item && item.productId, "productId");
+      if (isRetiredProductId_(productId)) throw apiError_("PRODUCT_NOT_FOUND", "Product not found.");
+      if (seen[productId]) throw apiError_("INVALID_ITEMS", "Duplicate product price update.");
+      seen[productId] = true;
+      return {
+        productId,
+        newPrice: validatePositiveNumber_(item && item.newPrice, "newPrice", true),
+      };
+    });
+
+    const sheet = getSheet_("Products");
+    ensureSheetHeaders_("Products", sheet);
+    const headers = SHEETS.Products;
+    const values = readSheetValues_("Products", sheet);
+    const idIndex = headers.indexOf("id");
+    const priceIndex = headers.indexOf("price");
+    const rowById = values.reduce((record, row, index) => {
+      if (index > 0) record[String(row[idIndex] || "")] = index;
+      return record;
+    }, {});
+
+    const changedProducts = updates.map((update) => {
+      const rowIndex = rowById[update.productId];
+      if (!rowIndex) throw apiError_("PRODUCT_NOT_FOUND", `Product ${update.productId} not found.`);
+      const oldPrice = validatePositiveNumber_(values[rowIndex][priceIndex], "oldPrice", true);
+      values[rowIndex][priceIndex] = update.newPrice;
+      return { productId: update.productId, oldPrice, newPrice: update.newPrice };
+    });
+
+    if (values.length > 1) {
+      const rows = values.slice(1).map((row) => headers.map((header, index) => row[index] ?? ""));
+      sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
+      invalidateSheetCache_("Products");
+    }
+    return {
+      ok: true,
+      entityType: "product",
+      id: "bulk",
+      updated: changedProducts.length,
+      products: changedProducts,
+    };
   });
 }
 
@@ -1189,36 +1245,37 @@ function removeObsoleteSheets_(spreadsheet) {
   return removed;
 }
 
-function upsertRow_(sheetName, keyName, data) {
+function upsertRow_(sheetName, keyName, data, providedSheet) {
   if (!data || !data[keyName]) throw new Error(`Missing ${sheetName}.${keyName}`);
 
-  const sheet = getSheet_(sheetName);
+  const sheet = providedSheet || getSheet_(sheetName);
   ensureSheetHeaders_(sheetName, sheet);
   const headers = SHEETS[sheetName];
-  const rows = sheet.getDataRange().getValues();
+  const rows = readSheetValues_(sheetName, sheet);
   const keyIndex = headers.indexOf(keyName);
   const rowIndex = rows.findIndex((row, index) => index > 0 && String(row[keyIndex]) === String(data[keyName]));
 
   if (rowIndex === -1) {
-    appendObject_(sheet, headers, data);
+    appendObject_(sheet, headers, data, sheetName);
   } else {
     const currentValues = rows[rowIndex];
     const nextValues = headers.map((header, index) =>
       Object.prototype.hasOwnProperty.call(data, header) ? data[header] : currentValues[index]
     );
     sheet.getRange(rowIndex + 1, 1, 1, headers.length).setValues([nextValues]);
+    invalidateSheetCache_(sheetName);
   }
 
   return { ok: true, id: data[keyName] };
 }
 
-function deleteRow_(sheetName, keyName, keyValue) {
+function deleteRow_(sheetName, keyName, keyValue, providedSheet) {
   if (!keyValue) throw new Error(`Missing ${sheetName}.${keyName}`);
 
-  const sheet = getSheet_(sheetName);
+  const sheet = providedSheet || getSheet_(sheetName);
   ensureSheetHeaders_(sheetName, sheet);
   const headers = SHEETS[sheetName];
-  const rows = sheet.getDataRange().getValues();
+  const rows = readSheetValues_(sheetName, sheet);
   const keyIndex = headers.indexOf(keyName);
   const rowIndex = rows.findIndex((row, index) => index > 0 && String(row[keyIndex]) === String(keyValue));
 
@@ -1227,39 +1284,56 @@ function deleteRow_(sheetName, keyName, keyValue) {
   }
 
   sheet.deleteRow(rowIndex + 1);
+  invalidateSheetCache_(sheetName);
   return { ok: true, id: keyValue, deleted: true };
 }
 
-function deleteRows_(sheetName, keyName, keyValue) {
-  const sheet = getSheet_(sheetName);
+function deleteRows_(sheetName, keyName, keyValue, providedSheet) {
+  const sheet = providedSheet || getSheet_(sheetName);
   ensureSheetHeaders_(sheetName, sheet);
   const headers = SHEETS[sheetName];
   const keyIndex = headers.indexOf(keyName);
-  const values = sheet.getDataRange().getValues();
-  let deleted = 0;
-  for (let index = values.length - 1; index >= 1; index -= 1) {
-    if (String(values[index][keyIndex]) === String(keyValue)) {
-      sheet.deleteRow(index + 1);
-      deleted += 1;
-    }
-  }
-  return deleted;
+  const values = readSheetValues_(sheetName, sheet);
+  const rowNumbers = values.reduce((matches, row, index) => {
+    if (index > 0 && String(row[keyIndex]) === String(keyValue)) matches.push(index + 1);
+    return matches;
+  }, []);
+  deleteRowGroups_(sheet, rowNumbers);
+  if (rowNumbers.length > 0) invalidateSheetCache_(sheetName);
+  return rowNumbers.length;
 }
 
-function deleteRowsByPrefix_(sheetName, keyName, prefix) {
-  const sheet = getSheet_(sheetName);
+function deleteRowsByPrefix_(sheetName, keyName, prefix, providedSheet) {
+  const sheet = providedSheet || getSheet_(sheetName);
   ensureSheetHeaders_(sheetName, sheet);
   const headers = SHEETS[sheetName];
   const keyIndex = headers.indexOf(keyName);
-  const values = sheet.getDataRange().getValues();
-  let deleted = 0;
-  for (let index = values.length - 1; index >= 1; index -= 1) {
-    if (String(values[index][keyIndex]).startsWith(prefix)) {
-      sheet.deleteRow(index + 1);
-      deleted += 1;
+  const values = readSheetValues_(sheetName, sheet);
+  const rowNumbers = values.reduce((matches, row, index) => {
+    if (index > 0 && String(row[keyIndex]).startsWith(prefix)) matches.push(index + 1);
+    return matches;
+  }, []);
+  deleteRowGroups_(sheet, rowNumbers);
+  if (rowNumbers.length > 0) invalidateSheetCache_(sheetName);
+  return rowNumbers.length;
+}
+
+function deleteRowGroups_(sheet, rowNumbers) {
+  if (!rowNumbers.length) return;
+  const sorted = rowNumbers.slice().sort((left, right) => right - left);
+  let groupEnd = sorted[0];
+  let groupStart = groupEnd;
+
+  for (let index = 1; index <= sorted.length; index += 1) {
+    const rowNumber = sorted[index];
+    if (rowNumber === groupStart - 1) {
+      groupStart = rowNumber;
+      continue;
     }
+    sheet.deleteRows(groupStart, groupEnd - groupStart + 1);
+    groupEnd = rowNumber;
+    groupStart = rowNumber;
   }
-  return deleted;
 }
 
 function deleteOrdersByPrefix_(prefix) {
@@ -1271,22 +1345,31 @@ function deleteOrdersByPrefix_(prefix) {
   return orders.length;
 }
 
-function appendObject_(sheet, headers, data) {
+function appendObject_(sheet, headers, data, sheetName) {
   sheet.getRange(sheet.getLastRow() + 1, 1, 1, headers.length).setValues([
     headers.map((header) => data[header] ?? ""),
   ]);
+  if (sheetName) invalidateSheetCache_(sheetName);
 }
 
 function readObjects_(sheetName) {
-  return readObjectsFromSpreadsheet_(getSpreadsheet_(), sheetName);
+  const context = getRequestContext_();
+  if (Object.prototype.hasOwnProperty.call(context.objects, sheetName)) {
+    return context.objects[sheetName];
+  }
+  const objects = readObjectsFromSheet_(getSheet_(sheetName), readSheetValues_(sheetName));
+  context.objects[sheetName] = objects;
+  return objects;
 }
 
 function readObjectsFromSpreadsheet_(spreadsheet, sheetName) {
+  const context = getRequestContext_();
+  if (spreadsheet === context.spreadsheet) return readObjects_(sheetName);
   return readObjectsFromSheet_(getSheetFromSpreadsheet_(spreadsheet, sheetName));
 }
 
-function readObjectsFromSheet_(sheet) {
-  const values = sheet.getDataRange().getValues();
+function readObjectsFromSheet_(sheet, providedValues) {
+  const values = providedValues || sheet.getDataRange().getValues();
   if (values.length < 2) return [];
 
   const headers = values[0];
@@ -1802,9 +1885,13 @@ function audit_(action, ok, entityType, entityId, code, actorId) {
   try {
     withScriptLock_(() => {
       const spreadsheet = getSpreadsheet_();
-      const sheet = spreadsheet.getSheetByName("AuditLog") || spreadsheet.insertSheet("AuditLog");
+      let sheet = spreadsheet.getSheetByName("AuditLog");
+      if (!sheet) {
+        sheet = spreadsheet.insertSheet("AuditLog");
+        getRequestContext_().sheets.AuditLog = sheet;
+      }
       ensureSheetHeaders_("AuditLog", sheet);
-      sheet.appendRow([
+      sheet.getRange(sheet.getLastRow() + 1, 1, 1, SHEETS.AuditLog.length).setValues([[
         new Date().toISOString(),
         sanitizeAuditCell_(action, MAX_ACTION_LENGTH),
         Boolean(ok),
@@ -1812,7 +1899,8 @@ function audit_(action, ok, entityType, entityId, code, actorId) {
         sanitizeAuditCell_(entityId, 120),
         sanitizeAuditCell_(code, 80),
         sanitizeAuditCell_(actorId || "", 120),
-      ]);
+      ]]);
+      invalidateSheetCache_("AuditLog");
     });
   } catch (ignored) {
     // Audit failures must never break the requested mutation.
@@ -1830,12 +1918,48 @@ function compact_(data) {
   }, {});
 }
 
+function resetRequestContext_() {
+  REQUEST_CONTEXT = {
+    spreadsheet: null,
+    sheets: {},
+    values: {},
+    objects: {},
+    headers: {},
+  };
+}
+
+function getRequestContext_() {
+  if (!REQUEST_CONTEXT) resetRequestContext_();
+  return REQUEST_CONTEXT;
+}
+
 function getSpreadsheet_() {
-  return SpreadsheetApp.openById(SPREADSHEET_ID);
+  const context = getRequestContext_();
+  if (!context.spreadsheet) context.spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+  return context.spreadsheet;
 }
 
 function getSheet_(sheetName) {
-  return getSheetFromSpreadsheet_(getSpreadsheet_(), sheetName);
+  const context = getRequestContext_();
+  if (!context.sheets[sheetName]) {
+    context.sheets[sheetName] = getSheetFromSpreadsheet_(getSpreadsheet_(), sheetName);
+  }
+  return context.sheets[sheetName];
+}
+
+function readSheetValues_(sheetName, providedSheet) {
+  const context = getRequestContext_();
+  if (!Object.prototype.hasOwnProperty.call(context.values, sheetName)) {
+    const sheet = providedSheet || getSheet_(sheetName);
+    context.values[sheetName] = sheet.getDataRange().getValues();
+  }
+  return context.values[sheetName];
+}
+
+function invalidateSheetCache_(sheetName) {
+  const context = getRequestContext_();
+  delete context.values[sheetName];
+  delete context.objects[sheetName];
 }
 
 function getSheetFromSpreadsheet_(spreadsheet, sheetName) {
@@ -1845,11 +1969,16 @@ function getSheetFromSpreadsheet_(spreadsheet, sheetName) {
 }
 
 function ensureSheetHeaders_(sheetName, sheet) {
+  const context = getRequestContext_();
+  const cacheHeaders = context.sheets[sheetName] === sheet;
+  if (cacheHeaders && context.headers[sheetName]) return;
   const expectedHeaders = SHEETS[sheetName];
   if (!expectedHeaders) throw new Error(`Unknown sheet: ${sheetName}`);
 
   if (sheet.getLastRow() === 0) {
     writeSheetData_(sheet, expectedHeaders, []);
+    invalidateSheetCache_(sheetName);
+    if (cacheHeaders) context.headers[sheetName] = true;
     return;
   }
 
@@ -1860,9 +1989,14 @@ function ensureSheetHeaders_(sheetName, sheet) {
     currentHeaders.length >= expectedHeaders.length &&
     expectedHeaders.every((header, index) => currentHeaders[index] === header);
 
-  if (alreadyAligned) return;
+  if (alreadyAligned) {
+    if (cacheHeaders) context.headers[sheetName] = true;
+    return;
+  }
 
   alignSheetSchema_(sheetName, sheet);
+  invalidateSheetCache_(sheetName);
+  if (cacheHeaders) context.headers[sheetName] = true;
 }
 
 function alignSheetSchema_(sheetName, sheet) {

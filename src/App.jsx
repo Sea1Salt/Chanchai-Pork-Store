@@ -65,6 +65,7 @@ import {
   updateOrder as updateSheetOrder,
   updateOrderStatus as updateSheetOrderStatus,
   updateProductPrice as updateSheetProductPrice,
+  updateProductPrices as updateSheetProductPrices,
   upsertCustomer as upsertSheetCustomer,
 } from "@/services/posApi";
 
@@ -1135,9 +1136,17 @@ export default function PorkPOSFrontend() {
       }))
     );
 
-    runSheetSync(() =>
-      Promise.all(
-        nextProducts.map((product) =>
+    runSheetSync(async () => {
+      const priceUpdates = nextProducts.map((product) => ({
+        productId: product.id,
+        newPrice: product.price,
+      }));
+      try {
+        return await updateSheetProductPrices(priceUpdates);
+      } catch (error) {
+        if (error?.code !== "UNKNOWN_ACTION") throw error;
+        return Promise.all(
+          nextProducts.map((product) =>
           updateSheetProductPrice({
             productId: product.id,
             name: product.name,
@@ -1145,9 +1154,10 @@ export default function PorkPOSFrontend() {
             newPrice: product.price,
             changedBy: activeSeller.name,
           })
-        )
-      )
-    );
+          )
+        );
+      }
+    });
   }
 
   function readDraftPrice(productId) {
