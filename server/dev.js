@@ -14,11 +14,8 @@ const rootDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)),
 const localEnv = loadEnv("development", rootDirectory, "");
 const port = Number(process.env.PORT || localEnv.PORT || 5173);
 
-process.env.DATA_BACKEND ||= localEnv.DATA_BACKEND || "google";
 process.env.GOOGLE_SCRIPT_URL ||= localEnv.GOOGLE_SCRIPT_URL || localEnv.VITE_GOOGLE_SCRIPT_URL || "";
 process.env.GOOGLE_SCRIPT_TOKEN ||= localEnv.GOOGLE_SCRIPT_TOKEN || localEnv.VITE_GOOGLE_SCRIPT_TOKEN || "";
-process.env.SUPABASE_URL ||= localEnv.SUPABASE_URL || "";
-process.env.SUPABASE_SERVICE_ROLE_KEY ||= localEnv.SUPABASE_SERVICE_ROLE_KEY || "";
 process.env.SESSION_SECRET ||= localEnv.SESSION_SECRET || randomBytes(32).toString("hex");
 process.env.ALLOWED_ORIGINS ||= localEnv.ALLOWED_ORIGINS || "http://127.0.0.1:5173,http://localhost:5173";
 process.env.ALLOW_LEGACY_APPS_SCRIPT = "1";

@@ -24,10 +24,10 @@ export function sendError(res, error) {
 
 function getSafeServerErrorMessage(code) {
   const messages = {
-    SERVER_NOT_CONFIGURED: "ระบบยังตั้งค่าการเชื่อมต่อฐานข้อมูลไม่ครบ",
-    UPSTREAM_TIMEOUT: "ฐานข้อมูลตอบช้าเกินกำหนด กรุณาลองใหม่",
-    UPSTREAM_INVALID_RESPONSE: "ฐานข้อมูลตอบกลับไม่สมบูรณ์ กรุณาลองใหม่",
-    UPSTREAM_REQUEST_FAILED: "ไม่สามารถอ่านข้อมูลจากฐานข้อมูลได้ กรุณาลองใหม่",
+    SERVER_NOT_CONFIGURED: "ระบบยังตั้งค่าการเชื่อมต่อ Google Sheets ไม่ครบ",
+    UPSTREAM_TIMEOUT: "Google Sheets ตอบช้าเกินกำหนด กรุณาลองใหม่",
+    UPSTREAM_INVALID_RESPONSE: "Google Sheets ตอบกลับไม่สมบูรณ์ กรุณาลองใหม่",
+    UPSTREAM_REQUEST_FAILED: "ไม่สามารถอ่านข้อมูลจาก Google Sheets ได้ กรุณาลองใหม่",
   };
   return messages[String(code || "")] || "ระบบขัดข้องชั่วคราว กรุณาลองใหม่";
 }
