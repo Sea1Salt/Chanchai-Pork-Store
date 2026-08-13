@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { getAuthState, getInitialData, loginSeller, logoutSeller } from "@/services/posApi";
 
 const LEGACY_CACHE_KEY = "pork-pos-google-sheets-cache-v5";
@@ -21,7 +21,7 @@ export default function useAuthSession({ sheetsEnabled, setSyncStatus, onSynced,
       let data;
       try { data = await getAuthState(); }
       catch (error) {
-        if (!cancelled) { setSession(null); setBootstrapError(error?.message || "à¹„à¸¡à¹ˆà¸ªà¸²à¸¡à¸²à¸£à¸–à¸•à¸£à¸§à¸ˆà¸ªà¸­à¸š Session à¹„à¸”à¹‰"); setStatus("error"); onSyncError(error); }
+        if (!cancelled) { setSession(null); setBootstrapError(error?.message || "ไม่สามารถตรวจสอบ Session ได้"); setStatus("error"); onSyncError(error); }
         return;
       }
       if (cancelled) return;
@@ -33,7 +33,7 @@ export default function useAuthSession({ sheetsEnabled, setSyncStatus, onSynced,
         if (cancelled) return;
         onApplyInitialData(initialData); onResetSale(); onNavigate("sell"); setStatus("authenticated"); onSynced();
       } catch (error) {
-        if (!cancelled) { setBootstrapError(error?.message || "à¹€à¸‚à¹‰à¸²à¸ªà¸¹à¹ˆà¸£à¸°à¸šà¸šà¹à¸¥à¹‰à¸§ à¹à¸•à¹ˆà¹‚à¸«à¸¥à¸”à¸‚à¹‰à¸­à¸¡à¸¹à¸¥à¸£à¹‰à¸²à¸™à¹„à¸¡à¹ˆà¸ªà¸³à¹€à¸£à¹‡à¸ˆ"); setStatus("error"); onSyncError(error); }
+        if (!cancelled) { setBootstrapError(error?.message || "เข้าสู่ระบบแล้ว แต่โหลดข้อมูลร้านไม่สำเร็จ"); setStatus("error"); onSyncError(error); }
       }
     }
     bootstrap().finally(() => { if (!cancelled) setSyncStatus((current) => ({ ...current, loading: false })); });
@@ -42,7 +42,7 @@ export default function useAuthSession({ sheetsEnabled, setSyncStatus, onSynced,
 
   async function login(sellerId, pin) {
     if (loginBusy) return;
-    if (!String(pin || "").trim()) { setLoginError("à¸à¸£à¸¸à¸“à¸²à¹ƒà¸ªà¹ˆà¸£à¸«à¸±à¸ª PIN à¸à¹ˆà¸­à¸™à¹€à¸‚à¹‰à¸²à¹ƒà¸Šà¹‰à¸‡à¸²à¸™"); return; }
+    if (!String(pin || "").trim()) { setLoginError("กรุณาใส่รหัส PIN ก่อนเข้าใช้งาน"); return; }
     setLoginBusy(true); setLoginError(""); setSyncStatus((current) => ({ ...current, loading: true, error: "" }));
     try {
       const result = await loginSeller(sellerId, String(pin).trim());
@@ -51,11 +51,11 @@ export default function useAuthSession({ sheetsEnabled, setSyncStatus, onSynced,
       try {
         onApplyInitialData(result.initialData || await getInitialData()); onResetSale(); onNavigate("sell"); setStatus("authenticated"); onSynced();
       } catch (error) {
-        setBootstrapError(error?.message || "à¹€à¸‚à¹‰à¸²à¸ªà¸¹à¹ˆà¸£à¸°à¸šà¸šà¹à¸¥à¹‰à¸§ à¹à¸•à¹ˆà¹‚à¸«à¸¥à¸”à¸‚à¹‰à¸­à¸¡à¸¹à¸¥à¸£à¹‰à¸²à¸™à¹„à¸¡à¹ˆà¸ªà¸³à¹€à¸£à¹‡à¸ˆ"); setStatus("error"); onSyncError(error);
+        setBootstrapError(error?.message || "เข้าสู่ระบบแล้ว แต่โหลดข้อมูลร้านไม่สำเร็จ"); setStatus("error"); onSyncError(error);
       }
     } catch (error) {
       const invalid = error?.code === "INVALID_CREDENTIALS";
-      setSession(null); setStatus("guest"); setLoginError(invalid ? "à¸£à¸«à¸±à¸ª PIN à¹„à¸¡à¹ˆà¸–à¸¹à¸à¸•à¹‰à¸­à¸‡" : error?.message || "à¹€à¸‚à¹‰à¸²à¸ªà¸¹à¹ˆà¸£à¸°à¸šà¸šà¹„à¸¡à¹ˆà¸ªà¸³à¹€à¸£à¹‡à¸ˆ");
+      setSession(null); setStatus("guest"); setLoginError(invalid ? "รหัส PIN ไม่ถูกต้อง" : error?.message || "เข้าสู่ระบบไม่สำเร็จ");
       if (invalid) onSynced(); else onSyncError(error);
     } finally { setLoginBusy(false); setSyncStatus((current) => ({ ...current, loading: false })); }
   }

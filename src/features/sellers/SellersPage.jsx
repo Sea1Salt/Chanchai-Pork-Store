@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -31,9 +31,9 @@ const EMPTY_DRAFT = {
 };
 
 const ROLE_OPTIONS = [
-  ["Seller", "Seller", "à¸‚à¸²à¸¢à¹à¸¥à¸°à¸ˆà¸±à¸”à¸à¸²à¸£à¸šà¸´à¸¥"],
-  ["Manager", "Manager", "à¸•à¸±à¹‰à¸‡à¸£à¸²à¸„à¸²à¹à¸¥à¸°à¸ˆà¸±à¸”à¸à¸²à¸£à¸¥à¸¹à¸à¸„à¹‰à¸²"],
-  ["Admin", "Admin", "à¸ˆà¸±à¸”à¸à¸²à¸£à¸œà¸¹à¹‰à¸‚à¸²à¸¢à¸—à¸±à¹‰à¸‡à¸«à¸¡à¸”"],
+  ["Seller", "Seller", "ขายและจัดการบิล"],
+  ["Manager", "Manager", "ตั้งราคาและจัดการลูกค้า"],
+  ["Admin", "Admin", "จัดการผู้ขายทั้งหมด"],
 ];
 
 const ROLE_BADGE = {
@@ -49,16 +49,16 @@ function getInitials(name) {
 
 function getErrorMessage(error) {
   const messages = {
-    SELLER_NAME_EXISTS: "à¸Šà¸·à¹ˆà¸­à¸œà¸¹à¹‰à¸‚à¸²à¸¢à¸™à¸µà¹‰à¸¡à¸µà¸­à¸¢à¸¹à¹ˆà¹à¸¥à¹‰à¸§",
-    SELLER_NOT_FOUND: "à¹„à¸¡à¹ˆà¸žà¸šà¸œà¸¹à¹‰à¸‚à¸²à¸¢ à¸à¸£à¸¸à¸“à¸²à¹‚à¸«à¸¥à¸”à¸‚à¹‰à¸­à¸¡à¸¹à¸¥à¹ƒà¸«à¸¡à¹ˆ",
-    CANNOT_MODIFY_SELF: "à¹„à¸¡à¹ˆà¸ªà¸²à¸¡à¸²à¸£à¸–à¹€à¸›à¸¥à¸µà¹ˆà¸¢à¸™à¸Šà¸·à¹ˆà¸­ à¸šà¸—à¸šà¸²à¸— à¸«à¸£à¸·à¸­à¸›à¸´à¸”à¸šà¸±à¸à¸Šà¸µà¸—à¸µà¹ˆà¸à¸³à¸¥à¸±à¸‡à¹ƒà¸Šà¹‰à¸‡à¸²à¸™à¸­à¸¢à¸¹à¹ˆà¹„à¸”à¹‰",
-    LAST_ADMIN_REQUIRED: "à¸•à¹‰à¸­à¸‡à¸¡à¸µ Admin à¸—à¸µà¹ˆà¹€à¸›à¸´à¸”à¹ƒà¸Šà¹‰à¸‡à¸²à¸™à¸­à¸¢à¹ˆà¸²à¸‡à¸™à¹‰à¸­à¸¢ 1 à¸„à¸™",
-    INVALID_PIN: "PIN à¸•à¹‰à¸­à¸‡à¹€à¸›à¹‡à¸™à¸•à¸±à¸§à¹€à¸¥à¸‚ 4â€“12 à¸«à¸¥à¸±à¸",
-    UNKNOWN_ACTION: "Google Apps Script à¸¢à¸±à¸‡à¹€à¸›à¹‡à¸™à¹€à¸§à¸­à¸£à¹Œà¸Šà¸±à¸™à¹€à¸à¹ˆà¸² à¸à¸£à¸¸à¸“à¸² Deploy Code.gs à¹€à¸§à¸­à¸£à¹Œà¸Šà¸±à¸™à¸¥à¹ˆà¸²à¸ªà¸¸à¸” à¹à¸¥à¹‰à¸§à¸à¸”à¸¥à¸­à¸‡à¹ƒà¸«à¸¡à¹ˆ",
-    FORBIDDEN: "à¹€à¸‰à¸žà¸²à¸° Admin à¹€à¸—à¹ˆà¸²à¸™à¸±à¹‰à¸™à¸—à¸µà¹ˆà¸ˆà¸±à¸”à¸à¸²à¸£à¸œà¸¹à¹‰à¸‚à¸²à¸¢à¹„à¸”à¹‰",
-    UNAUTHENTICATED: "Session à¸«à¸¡à¸”à¸­à¸²à¸¢à¸¸ à¸à¸£à¸¸à¸“à¸²à¹€à¸‚à¹‰à¸²à¸ªà¸¹à¹ˆà¸£à¸°à¸šà¸šà¹ƒà¸«à¸¡à¹ˆ",
+    SELLER_NAME_EXISTS: "ชื่อผู้ขายนี้มีอยู่แล้ว",
+    SELLER_NOT_FOUND: "ไม่พบผู้ขาย กรุณาโหลดข้อมูลใหม่",
+    CANNOT_MODIFY_SELF: "ไม่สามารถเปลี่ยนชื่อ บทบาท หรือปิดบัญชีที่กำลังใช้งานอยู่ได้",
+    LAST_ADMIN_REQUIRED: "ต้องมี Admin ที่เปิดใช้งานอย่างน้อย 1 คน",
+    INVALID_PIN: "PIN ต้องเป็นตัวเลข 4–12 หลัก",
+    UNKNOWN_ACTION: "Google Apps Script ยังเป็นเวอร์ชันเก่า กรุณา Deploy Code.gs เวอร์ชันล่าสุด แล้วกดลองใหม่",
+    FORBIDDEN: "เฉพาะ Admin เท่านั้นที่จัดการผู้ขายได้",
+    UNAUTHENTICATED: "Session หมดอายุ กรุณาเข้าสู่ระบบใหม่",
   };
-  return messages[error?.code] || error?.message || "à¸”à¸³à¹€à¸™à¸´à¸™à¸à¸²à¸£à¹„à¸¡à¹ˆà¸ªà¸³à¹€à¸£à¹‡à¸ˆ à¸à¸£à¸¸à¸“à¸²à¸¥à¸­à¸‡à¹ƒà¸«à¸¡à¹ˆ";
+  return messages[error?.code] || error?.message || "ดำเนินการไม่สำเร็จ กรุณาลองใหม่";
 }
 
 export default function SellersPage({ appShellProps, currentSellerId, onSellerListChange }) {
@@ -134,12 +134,12 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
 
   function validateDraft() {
     const name = draft.name.trim().replace(/\s+/g, " ");
-    if (!name) return "à¸à¸£à¸¸à¸“à¸²à¹ƒà¸ªà¹ˆà¸Šà¸·à¹ˆà¸­à¸œà¸¹à¹‰à¸‚à¸²à¸¢";
-    if (name.length > 120) return "à¸Šà¸·à¹ˆà¸­à¸œà¸¹à¹‰à¸‚à¸²à¸¢à¸•à¹‰à¸­à¸‡à¹„à¸¡à¹ˆà¹€à¸à¸´à¸™ 120 à¸•à¸±à¸§à¸­à¸±à¸à¸©à¸£";
-    if (/^[=+\-@]/.test(name)) return "à¸Šà¸·à¹ˆà¸­à¸œà¸¹à¹‰à¸‚à¸²à¸¢à¹„à¸¡à¹ˆà¸ªà¸²à¸¡à¸²à¸£à¸–à¸‚à¸¶à¹‰à¸™à¸•à¹‰à¸™à¸”à¹‰à¸§à¸¢ = + - à¸«à¸£à¸·à¸­ @";
-    if (!draft.id && !/^\d{4,12}$/.test(draft.pin)) return "PIN à¸•à¹‰à¸­à¸‡à¹€à¸›à¹‡à¸™à¸•à¸±à¸§à¹€à¸¥à¸‚ 4â€“12 à¸«à¸¥à¸±à¸";
-    if (draft.id && draft.pin && !/^\d{4,12}$/.test(draft.pin)) return "PIN à¸•à¹‰à¸­à¸‡à¹€à¸›à¹‡à¸™à¸•à¸±à¸§à¹€à¸¥à¸‚ 4â€“12 à¸«à¸¥à¸±à¸";
-    if (draft.pin !== draft.confirmPin) return "PIN à¹à¸¥à¸°à¸¢à¸·à¸™à¸¢à¸±à¸™ PIN à¹„à¸¡à¹ˆà¸•à¸£à¸‡à¸à¸±à¸™";
+    if (!name) return "กรุณาใส่ชื่อผู้ขาย";
+    if (name.length > 120) return "ชื่อผู้ขายต้องไม่เกิน 120 ตัวอักษร";
+    if (/^[=+\-@]/.test(name)) return "ชื่อผู้ขายไม่สามารถขึ้นต้นด้วย = + - หรือ @";
+    if (!draft.id && !/^\d{4,12}$/.test(draft.pin)) return "PIN ต้องเป็นตัวเลข 4–12 หลัก";
+    if (draft.id && draft.pin && !/^\d{4,12}$/.test(draft.pin)) return "PIN ต้องเป็นตัวเลข 4–12 หลัก";
+    if (draft.pin !== draft.confirmPin) return "PIN และยืนยัน PIN ไม่ตรงกัน";
     return "";
   }
 
@@ -178,7 +178,7 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
       setStatus({
         tone: "success",
         scope: "list",
-        message: draft.id ? "à¸šà¸±à¸™à¸—à¸¶à¸à¸‚à¹‰à¸­à¸¡à¸¹à¸¥à¸œà¸¹à¹‰à¸‚à¸²à¸¢à¹à¸¥à¹‰à¸§" : "à¹€à¸žà¸´à¹ˆà¸¡à¸œà¸¹à¹‰à¸‚à¸²à¸¢à¹€à¸£à¸µà¸¢à¸šà¸£à¹‰à¸­à¸¢à¹à¸¥à¹‰à¸§",
+        message: draft.id ? "บันทึกข้อมูลผู้ขายแล้ว" : "เพิ่มผู้ขายเรียบร้อยแล้ว",
       });
     } catch (error) {
       setStatus({ tone: "error", scope: "form", message: getErrorMessage(error) });
@@ -189,7 +189,7 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
 
   async function toggleSeller(seller) {
     const nextActive = seller.active === false;
-    if (!nextActive && !window.confirm(`à¸›à¸´à¸”à¸à¸²à¸£à¹ƒà¸Šà¹‰à¸‡à¸²à¸™ ${seller.name} à¹ƒà¸Šà¹ˆà¸«à¸£à¸·à¸­à¹„à¸¡à¹ˆ?`)) return;
+    if (!nextActive && !window.confirm(`ปิดการใช้งาน ${seller.name} ใช่หรือไม่?`)) return;
 
     setSaving(true);
     setStatus({ tone: "", scope: "", message: "" });
@@ -199,7 +199,7 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
       setStatus({
         tone: "success",
         scope: "list",
-        message: nextActive ? `à¹€à¸›à¸´à¸”à¹ƒà¸Šà¹‰à¸‡à¸²à¸™ ${seller.name} à¹à¸¥à¹‰à¸§` : `à¸›à¸´à¸”à¹ƒà¸Šà¹‰à¸‡à¸²à¸™ ${seller.name} à¹à¸¥à¹‰à¸§`,
+        message: nextActive ? `เปิดใช้งาน ${seller.name} แล้ว` : `ปิดใช้งาน ${seller.name} แล้ว`,
       });
     } catch (error) {
       setStatus({ tone: "error", scope: "list", message: getErrorMessage(error) });
@@ -217,17 +217,17 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
               {draft.id ? "Edit Seller" : "New Seller"}
             </p>
             <h3 className="mt-0.5 text-lg font-black sm:mt-1 sm:text-xl lg:text-2xl">
-              {draft.id ? "à¹à¸à¹‰à¹„à¸‚à¸œà¸¹à¹‰à¸‚à¸²à¸¢" : "à¹€à¸žà¸´à¹ˆà¸¡à¸œà¸¹à¹‰à¸‚à¸²à¸¢à¹ƒà¸«à¸¡à¹ˆ"}
+              {draft.id ? "แก้ไขผู้ขาย" : "เพิ่มผู้ขายใหม่"}
             </h3>
             <p className="mt-0.5 text-[10px] text-[#777] sm:mt-1 sm:text-xs">
-              {isEditingSelf ? "à¸šà¸±à¸à¸Šà¸µà¸—à¸µà¹ˆà¸à¸³à¸¥à¸±à¸‡à¹ƒà¸Šà¹‰à¸‡à¸²à¸™ à¹€à¸›à¸¥à¸µà¹ˆà¸¢à¸™à¹„à¸”à¹‰à¹€à¸‰à¸žà¸²à¸° PIN" : "à¸à¸³à¸«à¸™à¸”à¸Šà¸·à¹ˆà¸­ à¸šà¸—à¸šà¸²à¸— à¹à¸¥à¸° PIN à¸ªà¸³à¸«à¸£à¸±à¸šà¹€à¸‚à¹‰à¸²à¸ªà¸¹à¹ˆà¸£à¸°à¸šà¸š"}
+              {isEditingSelf ? "บัญชีที่กำลังใช้งาน เปลี่ยนได้เฉพาะ PIN" : "กำหนดชื่อ บทบาท และ PIN สำหรับเข้าสู่ระบบ"}
             </p>
           </div>
           <button
             type="button"
             onClick={closeMobileForm}
             className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F7F7F7] sm:h-10 sm:w-10 lg:hidden"
-            aria-label="à¸›à¸´à¸”à¹à¸šà¸šà¸Ÿà¸­à¸£à¹Œà¸¡"
+            aria-label="ปิดแบบฟอร์ม"
           >
             <X size={19} />
           </button>
@@ -235,20 +235,20 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
 
         <div className="space-y-3 sm:space-y-4">
           <label className="block">
-            <span className="text-xs font-black uppercase text-[#555]">à¸Šà¸·à¹ˆà¸­à¸œà¸¹à¹‰à¸‚à¸²à¸¢</span>
+            <span className="text-xs font-black uppercase text-[#555]">ชื่อผู้ขาย</span>
             <Input
               value={draft.name}
               onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}
               disabled={isEditingSelf}
               maxLength={120}
-              placeholder="à¹€à¸Šà¹ˆà¸™ Sea"
+              placeholder="เช่น Sea"
               autoComplete="off"
               className="mt-1 h-10 rounded-xl border-[#DDD] bg-white text-sm font-bold focus-visible:ring-[#96342F] disabled:bg-[#F4F4F4] sm:mt-2 sm:h-12 sm:rounded-2xl"
             />
           </label>
 
           <div>
-            <p className="text-xs font-black uppercase text-[#555]">à¸šà¸—à¸šà¸²à¸—</p>
+            <p className="text-xs font-black uppercase text-[#555]">บทบาท</p>
             <div className="mt-1 grid grid-cols-3 gap-1.5 sm:mt-2 sm:gap-2">
               {ROLE_OPTIONS.map(([role, label]) => (
                 <button
@@ -275,7 +275,7 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
           <div className="grid grid-cols-2 gap-2 sm:gap-3">
             <label className="block">
               <span className="text-xs font-black uppercase text-[#555]">
-                {draft.id ? "PIN à¹ƒà¸«à¸¡à¹ˆ" : "PIN"}
+                {draft.id ? "PIN ใหม่" : "PIN"}
               </span>
               <div className="relative mt-1 sm:mt-2">
                 <KeyRound className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#999]" />
@@ -288,13 +288,13 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
                   type="password"
                   inputMode="numeric"
                   autoComplete="new-password"
-                  placeholder={draft.id ? "à¹„à¸¡à¹ˆà¹€à¸›à¸¥à¸µà¹ˆà¸¢à¸™" : "4â€“12 à¸«à¸¥à¸±à¸"}
+                  placeholder={draft.id ? "ไม่เปลี่ยน" : "4–12 หลัก"}
                   className="h-10 rounded-xl border-[#DDD] pl-9 text-sm font-black tracking-[0.15em] focus-visible:ring-[#96342F] sm:h-12 sm:rounded-2xl sm:pl-10 sm:tracking-[0.2em]"
                 />
               </div>
             </label>
             <label className="block">
-              <span className="text-xs font-black uppercase text-[#555]">à¸¢à¸·à¸™à¸¢à¸±à¸™ PIN</span>
+              <span className="text-xs font-black uppercase text-[#555]">ยืนยัน PIN</span>
               <Input
                 value={draft.confirmPin}
                 onChange={(event) => setDraft((current) => ({
@@ -304,7 +304,7 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
                 type="password"
                 inputMode="numeric"
                 autoComplete="new-password"
-                placeholder="à¹ƒà¸ªà¹ˆà¸­à¸µà¸à¸„à¸£à¸±à¹‰à¸‡"
+                placeholder="ใส่อีกครั้ง"
                 className="mt-1 h-10 rounded-xl border-[#DDD] text-sm font-black tracking-[0.15em] focus-visible:ring-[#96342F] sm:mt-2 sm:h-12 sm:rounded-2xl sm:tracking-[0.2em]"
               />
             </label>
@@ -323,7 +323,7 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
             disabled={saving}
             className="h-10 w-full rounded-xl bg-[#96342F] text-sm font-black hover:bg-[#742622] disabled:opacity-60 sm:h-12 sm:rounded-2xl"
           >
-            {saving ? "à¸à¸³à¸¥à¸±à¸‡à¸šà¸±à¸™à¸—à¸¶à¸..." : draft.id ? "à¸šà¸±à¸™à¸—à¸¶à¸à¸à¸²à¸£à¹à¸à¹‰à¹„à¸‚" : "à¹€à¸žà¸´à¹ˆà¸¡à¸œà¸¹à¹‰à¸‚à¸²à¸¢"}
+            {saving ? "กำลังบันทึก..." : draft.id ? "บันทึกการแก้ไข" : "เพิ่มผู้ขาย"}
           </Button>
         </div>
       </CardContent>
@@ -334,8 +334,8 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
     <AppShell {...appShellProps}>
       <div className="mb-2 flex items-end justify-between gap-2 sm:mb-4 sm:gap-3 lg:mb-6">
         <PageTitle
-          title="à¸ˆà¸±à¸”à¸à¸²à¸£à¸œà¸¹à¹‰à¸‚à¸²à¸¢"
-          subtitle="à¹€à¸žà¸´à¹ˆà¸¡ à¹à¸à¹‰à¹„à¸‚à¸šà¸—à¸šà¸²à¸— à¸•à¸±à¹‰à¸‡ PIN à¹ƒà¸«à¸¡à¹ˆ à¹à¸¥à¸°à¸„à¸§à¸šà¸„à¸¸à¸¡à¸à¸²à¸£à¹€à¸‚à¹‰à¸²à¹ƒà¸Šà¹‰à¸‡à¸²à¸™"
+          title="จัดการผู้ขาย"
+          subtitle="เพิ่ม แก้ไขบทบาท ตั้ง PIN ใหม่ และควบคุมการเข้าใช้งาน"
           compact
           dense
         />
@@ -344,14 +344,14 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
           onClick={openCreateForm}
           className="hidden h-11 rounded-2xl bg-[#96342F] px-5 font-black hover:bg-[#742622] lg:flex"
         >
-          <UserPlus className="mr-2 h-4 w-4" /> à¹€à¸žà¸´à¹ˆà¸¡à¸œà¸¹à¹‰à¸‚à¸²à¸¢
+          <UserPlus className="mr-2 h-4 w-4" /> เพิ่มผู้ขาย
         </Button>
       </div>
 
       <div className="mb-2 grid grid-cols-3 gap-1.5 sm:mb-4 sm:gap-2 lg:gap-4">
         {[
-          ["à¸œà¸¹à¹‰à¸‚à¸²à¸¢à¸—à¸±à¹‰à¸‡à¸«à¸¡à¸”", summary.total, UsersRound],
-          ["à¹€à¸›à¸´à¸”à¹ƒà¸Šà¹‰à¸‡à¸²à¸™", summary.active, CheckCircle2],
+          ["ผู้ขายทั้งหมด", summary.total, UsersRound],
+          ["เปิดใช้งาน", summary.active, CheckCircle2],
           ["Admin", summary.admins, ShieldCheck],
         ].map(([label, value, Icon]) => (
           <Card key={label} className="rounded-xl border bg-white shadow-sm sm:rounded-2xl lg:rounded-3xl">
@@ -379,17 +379,17 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
                 <Input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="à¸„à¹‰à¸™à¸«à¸²à¸Šà¸·à¹ˆà¸­à¸œà¸¹à¹‰à¸‚à¸²à¸¢"
+                  placeholder="ค้นหาชื่อผู้ขาย"
                   className="h-9 rounded-xl border-[#DDD] pl-9 text-xs focus-visible:ring-[#96342F] sm:h-11 sm:rounded-2xl sm:pl-10 sm:text-sm"
                 />
               </div>
               <select
-                aria-label="à¸à¸£à¸­à¸‡à¸•à¸²à¸¡à¸šà¸—à¸šà¸²à¸—"
+                aria-label="กรองตามบทบาท"
                 value={roleFilter}
                 onChange={(event) => setRoleFilter(event.target.value)}
                 className="h-9 rounded-xl border border-[#DDD] bg-white px-2.5 text-xs font-bold outline-none focus:ring-2 focus:ring-[#96342F] sm:h-11 sm:rounded-2xl sm:px-3 sm:text-sm"
               >
-                <option value="all">à¸—à¸¸à¸à¸šà¸—à¸šà¸²à¸—</option>
+                <option value="all">ทุกบทบาท</option>
                 <option value="Seller">Seller</option>
                 <option value="Manager">Manager</option>
                 <option value="Admin">Admin</option>
@@ -397,10 +397,10 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
             </div>
 
             {loading ? (
-              <div className="py-8 text-center text-xs font-bold text-[#888] sm:py-14 sm:text-sm">à¸à¸³à¸¥à¸±à¸‡à¹‚à¸«à¸¥à¸”à¸œà¸¹à¹‰à¸‚à¸²à¸¢...</div>
+              <div className="py-8 text-center text-xs font-bold text-[#888] sm:py-14 sm:text-sm">กำลังโหลดผู้ขาย...</div>
             ) : filteredSellers.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[#DDD] py-8 text-center text-xs font-bold text-[#888] sm:rounded-2xl sm:py-14 sm:text-sm">
-                à¹„à¸¡à¹ˆà¸žà¸šà¸œà¸¹à¹‰à¸‚à¸²à¸¢
+                ไม่พบผู้ขาย
               </div>
             ) : (
               <div className="space-y-1.5 sm:space-y-2.5">
@@ -420,14 +420,14 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1 sm:gap-2">
                           <p className="truncate text-sm font-black sm:text-base">{seller.name}</p>
-                          {isCurrent && <span className="text-[10px] font-black text-[#16A34A]">à¸šà¸±à¸à¸Šà¸µà¸›à¸±à¸ˆà¸ˆà¸¸à¸šà¸±à¸™</span>}
+                          {isCurrent && <span className="text-[10px] font-black text-[#16A34A]">บัญชีปัจจุบัน</span>}
                         </div>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1 sm:mt-1 sm:gap-2">
                           <span className={`rounded-full px-1.5 py-px text-[8px] font-black sm:px-2 sm:py-0.5 sm:text-[10px] ${ROLE_BADGE[seller.role] || ROLE_BADGE.Seller}`}>
                             {seller.role || "Seller"}
                           </span>
                           <span className={`text-[8px] font-bold sm:text-[10px] ${active ? "text-[#16A34A]" : "text-[#B94A43]"}`}>
-                            {active ? "à¹€à¸›à¸´à¸”à¹ƒà¸Šà¹‰à¸‡à¸²à¸™" : "à¸›à¸´à¸”à¹ƒà¸Šà¹‰à¸‡à¸²à¸™"}
+                            {active ? "เปิดใช้งาน" : "ปิดใช้งาน"}
                           </span>
                         </div>
                       </div>
@@ -436,7 +436,7 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
                           type="button"
                           onClick={() => openEditForm(seller)}
                           className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#F7F7F7] text-[#666] hover:text-[#96342F] sm:h-9 sm:w-9 sm:rounded-xl"
-                          aria-label={`à¹à¸à¹‰à¹„à¸‚ ${seller.name}`}
+                          aria-label={`แก้ไข ${seller.name}`}
                         >
                           <Pencil size={16} />
                         </button>
@@ -447,7 +447,7 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
                           className={`flex h-8 w-8 items-center justify-center rounded-lg disabled:cursor-not-allowed disabled:opacity-35 sm:h-9 sm:w-9 sm:rounded-xl ${
                             active ? "bg-[#F8ECEB] text-[#B94A43]" : "bg-[#ECFDF5] text-[#16A34A]"
                           }`}
-                          aria-label={active ? `à¸›à¸´à¸”à¹ƒà¸Šà¹‰à¸‡à¸²à¸™ ${seller.name}` : `à¹€à¸›à¸´à¸”à¹ƒà¸Šà¹‰à¸‡à¸²à¸™ ${seller.name}`}
+                          aria-label={active ? `ปิดใช้งาน ${seller.name}` : `เปิดใช้งาน ${seller.name}`}
                         >
                           <Power size={16} />
                         </button>
@@ -461,7 +461,7 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
             {status.tone === "error" && status.scope === "list" && (
               <div className="mt-2 flex items-start justify-between gap-2 rounded-xl border border-[#E7BBB7] bg-[#F8ECEB] p-2 text-xs font-bold text-[#B94A43] sm:mt-4 sm:gap-3 sm:rounded-2xl sm:p-3 sm:text-sm">
                 <span>{status.message}</span>
-                <button type="button" onClick={loadSellers} className="shrink-0 underline">à¸¥à¸­à¸‡à¹ƒà¸«à¸¡à¹ˆ</button>
+                <button type="button" onClick={loadSellers} className="shrink-0 underline">ลองใหม่</button>
               </div>
             )}
           </CardContent>
@@ -477,7 +477,7 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
           type="button"
           onClick={closeMobileForm}
           className="fixed inset-0 z-[60] bg-black/45 lg:hidden"
-          aria-label="à¸›à¸´à¸”à¹à¸šà¸šà¸Ÿà¸­à¸£à¹Œà¸¡"
+          aria-label="ปิดแบบฟอร์ม"
         />
       )}
 
@@ -486,7 +486,7 @@ export default function SellersPage({ appShellProps, currentSellerId, onSellerLi
         onClick={openCreateForm}
         className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-3 right-3 z-50 h-11 rounded-xl bg-[#96342F] text-sm font-black shadow-xl hover:bg-[#742622] sm:bottom-[max(1rem,env(safe-area-inset-bottom))] sm:left-4 sm:right-4 sm:h-14 sm:rounded-2xl lg:hidden"
       >
-        <UserPlus className="mr-2 h-5 w-5" /> à¹€à¸žà¸´à¹ˆà¸¡à¸œà¸¹à¹‰à¸‚à¸²à¸¢
+        <UserPlus className="mr-2 h-5 w-5" /> เพิ่มผู้ขาย
       </Button>
     </AppShell>
   );

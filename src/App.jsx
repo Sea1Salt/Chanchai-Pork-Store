@@ -1,4 +1,4 @@
-﻿import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   ClipboardList,
   BarChart3,
@@ -75,9 +75,9 @@ export default function PorkPOSFrontend() {
   const GENERAL_CUSTOMER_ID = "GENERAL_CUSTOMER";
   const generalCustomer = {
     id: GENERAL_CUSTOMER_ID,
-    name: "à¸¥à¸¹à¸à¸„à¹‰à¸²à¸—à¸±à¹ˆà¸§à¹„à¸›",
+    name: "ลูกค้าทั่วไป",
     address: "",
-    note: "à¹ƒà¸Šà¹‰à¸£à¸²à¸„à¸²à¸à¸¥à¸²à¸‡ à¹à¸¥à¸°à¹€à¸£à¸´à¹ˆà¸¡à¸šà¸´à¸¥à¸§à¹ˆà¸²à¸‡",
+    note: "ใช้ราคากลาง และเริ่มบิลว่าง",
     customPrices: {},
     savedProductIds: [],
     savedCustomProducts: [],
@@ -87,30 +87,30 @@ export default function PorkPOSFrontend() {
   const defaultCustomers = [
     {
       id: "C001",
-      name: "à¸„à¸¸à¸“à¹à¸”à¸‡",
-      address: "à¸•à¸¥à¸²à¸”à¹€à¸Šà¹‰à¸² à¸‹à¸­à¸¢ 4",
+      name: "คุณแดง",
+      address: "ตลาดเช้า ซอย 4",
       customPrices: {},
       savedProductIds: [],
       savedCustomProducts: [],
-      note: "à¸ªà¹ˆà¸‡à¸Šà¹ˆà¸§à¸‡à¹€à¸¢à¹‡à¸™",
+      note: "ส่งช่วงเย็น",
     },
     {
       id: "C002",
-      name: "à¸£à¹‰à¸²à¸™à¸›à¹‰à¸²à¸­à¸£",
-      address: "à¸£à¹‰à¸²à¸™à¸­à¸²à¸«à¸²à¸£à¸›à¸²à¸à¸‹à¸­à¸¢",
+      name: "ร้านป้าอร",
+      address: "ร้านอาหารปากซอย",
       customPrices: {},
       savedProductIds: [],
       savedCustomProducts: [],
-      note: "à¸£à¸±à¸šà¸—à¸¸à¸à¸§à¸±à¸™à¸ˆà¸±à¸™à¸—à¸£à¹Œ",
+      note: "รับทุกวันจันทร์",
     },
     {
       id: "C003",
-      name: "à¸„à¸¸à¸“à¸šà¸­à¸¢",
-      address: "à¸«à¸¡à¸¹à¹ˆà¸šà¹‰à¸²à¸™à¸ªà¸§à¸™à¸”à¸µ",
+      name: "คุณบอย",
+      address: "หมู่บ้านสวนดี",
       customPrices: {},
       savedProductIds: [],
       savedCustomProducts: [],
-      note: "à¸Šà¸­à¸šà¸«à¸¡à¸¹à¸šà¸”",
+      note: "ชอบหมูบด",
     },
   ];
 
@@ -360,7 +360,7 @@ export default function PorkPOSFrontend() {
     soft: "#F8ECEB",
     softer: "#EFD4D1",
     text: "#742622",
-    label: "à¸‚à¸²à¸›à¸£à¸°à¸ˆà¸³ / Regular",
+    label: "ขาประจำ / Regular",
   };
 
   const canManagePrices = ["Manager", "Admin"].includes(authSession?.role);
@@ -379,11 +379,11 @@ export default function PorkPOSFrontend() {
     onError: markSyncError,
   });
   const navItems = [
-    { id: "sell", label: "à¸‚à¸²à¸¢à¹ƒà¸«à¸¡à¹ˆ", icon: ShoppingBasket },
-    { id: "orders", label: "à¸•à¸´à¸”à¸•à¸²à¸¡à¸šà¸´à¸¥", icon: ClipboardList },
-    ...(canManageReceiving ? [{ id: "receiving", label: "à¸£à¸±à¸šà¸«à¸¡à¸¹", icon: PackagePlus }] : []),
-    ...(canManagePrices ? [{ id: "prices", label: "à¸•à¸±à¹‰à¸‡à¸£à¸²à¸„à¸²", icon: Settings }] : []),
-    ...(canManageSellers ? [{ id: "sellers", label: "à¸œà¸¹à¹‰à¸‚à¸²à¸¢", icon: UsersRound }] : []),
+    { id: "sell", label: "ขายใหม่", icon: ShoppingBasket },
+    { id: "orders", label: "ติดตามบิล", icon: ClipboardList },
+    ...(canManageReceiving ? [{ id: "receiving", label: "รับหมู", icon: PackagePlus }] : []),
+    ...(canManagePrices ? [{ id: "prices", label: "ตั้งราคา", icon: Settings }] : []),
+    ...(canManageSellers ? [{ id: "sellers", label: "ผู้ขาย", icon: UsersRound }] : []),
     { id: "dashboard", label: "Dashboard", icon: BarChart3 },
   ];
 
@@ -567,7 +567,7 @@ export default function PorkPOSFrontend() {
       setPriceCatalogLoaded(true);
       setDraftPrices((current) => ({ ...buildDraftPrices(nextProducts), ...current }));
     } catch (error) {
-      setPriceCatalogError(error?.message || "à¹‚à¸«à¸¥à¸”à¸£à¸²à¸¢à¸à¸²à¸£à¸ªà¸´à¸™à¸„à¹‰à¸²à¹„à¸¡à¹ˆà¸ªà¸³à¹€à¸£à¹‡à¸ˆ");
+      setPriceCatalogError(error?.message || "โหลดรายการสินค้าไม่สำเร็จ");
     } finally {
       setPriceCatalogLoading(false);
     }
@@ -658,7 +658,7 @@ export default function PorkPOSFrontend() {
   function markPaid(orderId) {
     const order = orders.find((item) => item.orderId === orderId);
     if (order && !isOrderSynced(order)) {
-      setSyncStatus((current) => ({ ...current, error: "à¸£à¸­à¹ƒà¸«à¹‰à¸šà¸´à¸¥à¸‹à¸´à¸‡à¸à¹Œà¸à¸±à¸š Google Sheets à¸ªà¸³à¹€à¸£à¹‡à¸ˆà¸à¹ˆà¸­à¸™à¹à¸à¹‰à¸ªà¸–à¸²à¸™à¸°" }));
+      setSyncStatus((current) => ({ ...current, error: "รอให้บิลซิงก์กับ Google Sheets สำเร็จก่อนแก้สถานะ" }));
       return;
     }
     const nextOrder = order
@@ -701,7 +701,7 @@ export default function PorkPOSFrontend() {
   function markDelivered(orderId) {
     const order = orders.find((item) => item.orderId === orderId);
     if (order && !isOrderSynced(order)) {
-      setSyncStatus((current) => ({ ...current, error: "à¸£à¸­à¹ƒà¸«à¹‰à¸šà¸´à¸¥à¸‹à¸´à¸‡à¸à¹Œà¸à¸±à¸š Google Sheets à¸ªà¸³à¹€à¸£à¹‡à¸ˆà¸à¹ˆà¸­à¸™à¹à¸à¹‰à¸ªà¸–à¸²à¸™à¸°" }));
+      setSyncStatus((current) => ({ ...current, error: "รอให้บิลซิงก์กับ Google Sheets สำเร็จก่อนแก้สถานะ" }));
       return;
     }
     const nextOrder = order
@@ -753,7 +753,7 @@ export default function PorkPOSFrontend() {
     const currentOrder = orders.find((order) => order.orderId === orderId);
     if (!currentOrder) return;
     if (!isOrderSynced(currentOrder)) {
-      setSyncStatus((current) => ({ ...current, error: "à¸£à¸­à¹ƒà¸«à¹‰à¸šà¸´à¸¥à¸‹à¸´à¸‡à¸à¹Œà¸à¸±à¸š Google Sheets à¸ªà¸³à¹€à¸£à¹‡à¸ˆà¸à¹ˆà¸­à¸™à¸šà¸±à¸™à¸—à¸¶à¸à¹à¸à¹‰à¹„à¸‚" }));
+      setSyncStatus((current) => ({ ...current, error: "รอให้บิลซิงก์กับ Google Sheets สำเร็จก่อนบันทึกแก้ไข" }));
       return;
     }
 
@@ -777,7 +777,7 @@ export default function PorkPOSFrontend() {
       .filter((item) => item.amount > 0);
 
     if (nextItems.length === 0) {
-      setSyncStatus((current) => ({ ...current, error: "à¸šà¸´à¸¥à¸•à¹‰à¸­à¸‡à¸¡à¸µà¸ªà¸´à¸™à¸„à¹‰à¸²à¸­à¸¢à¹ˆà¸²à¸‡à¸™à¹‰à¸­à¸¢ 1 à¸£à¸²à¸¢à¸à¸²à¸£" }));
+      setSyncStatus((current) => ({ ...current, error: "บิลต้องมีสินค้าอย่างน้อย 1 รายการ" }));
       return;
     }
 
@@ -820,7 +820,7 @@ export default function PorkPOSFrontend() {
     const currentOrder = orders.find((order) => String(order.orderId) === String(orderId));
     if (!currentOrder) return;
     if (currentOrder.sheetSyncStatus === "pending") {
-      const error = new Error("à¸£à¸­à¹ƒà¸«à¹‰à¸šà¸´à¸¥à¸‹à¸´à¸‡à¸à¹Œà¸à¸±à¸š Google Sheets à¹€à¸ªà¸£à¹‡à¸ˆà¸à¹ˆà¸­à¸™à¸¥à¸š");
+      const error = new Error("รอให้บิลซิงก์กับ Google Sheets เสร็จก่อนลบ");
       error.code = "ORDER_SYNC_PENDING";
       throw error;
     }
@@ -908,22 +908,22 @@ export default function PorkPOSFrontend() {
     }, {});
 
     if (!customerNameValue) {
-      setProfileError("à¸à¸£à¸¸à¸“à¸²à¸•à¸±à¹‰à¸‡à¸Šà¸·à¹ˆà¸­ Profile");
+      setProfileError("กรุณาตั้งชื่อ Profile");
       return;
     }
 
     if (allCustomers.some((customer) => normalizeProfileName(customer.name) === normalizeProfileName(customerNameValue))) {
-      setProfileError("à¸Šà¸·à¹ˆà¸­ Profile à¸™à¸µà¹‰à¸¡à¸µà¸­à¸¢à¸¹à¹ˆà¹à¸¥à¹‰à¸§ à¸à¸£à¸¸à¸“à¸²à¹ƒà¸Šà¹‰à¸Šà¸·à¹ˆà¸­à¸­à¸·à¹ˆà¸™");
+      setProfileError("ชื่อ Profile นี้มีอยู่แล้ว กรุณาใช้ชื่ออื่น");
       return;
     }
 
     if (savedProductIds.length === 0) {
-      setProfileError("à¸à¸£à¸¸à¸“à¸²à¹€à¸žà¸´à¹ˆà¸¡à¸ªà¸´à¸™à¸„à¹‰à¸²à¸­à¸¢à¹ˆà¸²à¸‡à¸™à¹‰à¸­à¸¢ 1 à¸£à¸²à¸¢à¸à¸²à¸£à¸à¹ˆà¸­à¸™à¸šà¸±à¸™à¸—à¸¶à¸ Profile");
+      setProfileError("กรุณาเพิ่มสินค้าอย่างน้อย 1 รายการก่อนบันทึก Profile");
       return;
     }
 
     if (savedProductIds.some((productId) => !customPrices[productId])) {
-      setProfileError("à¸à¸£à¸¸à¸“à¸²à¸à¸³à¸«à¸™à¸”à¸£à¸²à¸„à¸²/à¸à¸. à¹ƒà¸«à¹‰à¸ªà¸´à¸™à¸„à¹‰à¸²à¸—à¸¸à¸à¸£à¸²à¸¢à¸à¸²à¸£");
+      setProfileError("กรุณากำหนดราคา/กก. ให้สินค้าทุกรายการ");
       return;
     }
 
@@ -956,7 +956,7 @@ export default function PorkPOSFrontend() {
 
   function deleteRegularCustomer(customerId) {
     if (!canDeleteCustomers) {
-      setProfileError("à¹€à¸‰à¸žà¸²à¸° Manager à¸«à¸£à¸·à¸­ Admin à¹€à¸—à¹ˆà¸²à¸™à¸±à¹‰à¸™à¸—à¸µà¹ˆà¸¥à¸šà¸¥à¸¹à¸à¸„à¹‰à¸²à¹„à¸”à¹‰");
+      setProfileError("เฉพาะ Manager หรือ Admin เท่านั้นที่ลบลูกค้าได้");
       return;
     }
     if (customerId === GENERAL_CUSTOMER_ID) {
@@ -1174,7 +1174,7 @@ export default function PorkPOSFrontend() {
     return (
       <AuthBootstrapScreen
         error={authStatus === "error" ? authBootstrapError : ""}
-        message={authSession ? "à¸à¸³à¸¥à¸±à¸‡à¹‚à¸«à¸¥à¸”à¸‚à¹‰à¸­à¸¡à¸¹à¸¥à¸£à¹‰à¸²à¸™..." : "à¸à¸³à¸¥à¸±à¸‡à¸•à¸£à¸§à¸ˆà¸ªà¸­à¸š Session..."}
+        message={authSession ? "กำลังโหลดข้อมูลร้าน..." : "กำลังตรวจสอบ Session..."}
         onRetry={retryAuthBootstrap}
       />
     );
@@ -1332,7 +1332,7 @@ export default function PorkPOSFrontend() {
   if (page === "receiving") {
     if (!canManageReceiving) return null;
     return (
-      <Suspense fallback={<AuthBootstrapScreen message="à¸à¸³à¸¥à¸±à¸‡à¹€à¸›à¸´à¸”à¸«à¸™à¹‰à¸²à¸£à¸±à¸šà¸«à¸¡à¸¹..." />}>
+      <Suspense fallback={<AuthBootstrapScreen message="กำลังเปิดหน้ารับหมู..." />}>
         <PorkReceivingPage
           appShellProps={appShellProps}
           products={products}
@@ -1499,7 +1499,7 @@ export default function PorkPOSFrontend() {
   if (page === "sellers") {
     if (!canManageSellers) return null;
     return (
-      <Suspense fallback={<AuthBootstrapScreen message="à¸à¸³à¸¥à¸±à¸‡à¹€à¸›à¸´à¸”à¸«à¸™à¹‰à¸²à¸ˆà¸±à¸”à¸à¸²à¸£à¸œà¸¹à¹‰à¸‚à¸²à¸¢..." />}>
+      <Suspense fallback={<AuthBootstrapScreen message="กำลังเปิดหน้าจัดการผู้ขาย..." />}>
         <SellersPage
           appShellProps={appShellProps}
           currentSellerId={authSession?.sellerId || activeSeller.id}
