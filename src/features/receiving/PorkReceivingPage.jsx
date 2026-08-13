@@ -10,7 +10,7 @@ import {
   buildCalendarDays, calculateOrderLine, formatInputNumber, formatThaiDate, formatThaiMonth,
   getOrderLineDrivers, shiftMonth,
 } from "@/domain/pos";
-import { getReceiptDateKey } from "@/features/receiving/receivingDomain";
+import { getReceiptDateKey, limitReceiptWeightInput } from "@/features/receiving/receivingDomain";
 
 function CompactPicker({ open, categories, products, selectedIds, customProducts, onAdd, onAddCustom, onClose }) {
   const [category, setCategory] = useState("primary");
@@ -83,7 +83,7 @@ function CompactLineCard({ product, line, onUpdate, onRemove, onClear }) {
     <div className="grid grid-cols-3 gap-1 sm:gap-1.5">
       <CompactLineInput label="ราคารวม" value={amountDerived && calculated.amount > 0 ? formatInputNumber(calculated.amount, 2) : amountDerived ? "" : line.amount} derived={amountDerived} footer={amountDerived ? "คำนวณอัตโนมัติ" : String(line.amount || "").includes("+") ? `รวม ${formatInputNumber(calculated.amount, 2)}` : ""} onChange={(value) => onUpdate("amount", value)} />
       <CompactLineInput label="ต้นทุน/กก." value={priceDerived && calculated.price > 0 ? formatInputNumber(calculated.price, 2) : priceDerived ? "" : line.price} derived={priceDerived} footer={priceDerived ? "คำนวณอัตโนมัติ" : ""} onChange={(value) => onUpdate("price", value)} />
-      <CompactLineInput label="น้ำหนัก (กก.)" value={weightDerived && calculated.weight > 0 ? calculated.weight.toFixed(3) : weightDerived ? "" : line.weight} derived={weightDerived} footer={weightDerived ? "คำนวณอัตโนมัติ" : String(line.weight || "").includes("+") ? `รวม ${calculated.weight.toFixed(3)}` : ""} onChange={(value) => onUpdate("weight", value)} />
+      <CompactLineInput label="น้ำหนัก (กก.)" value={weightDerived && calculated.weight > 0 ? calculated.weight.toFixed(3) : weightDerived ? "" : limitReceiptWeightInput(line.weight)} derived={weightDerived} footer={weightDerived ? "คำนวณอัตโนมัติ" : String(line.weight || "").includes("+") ? `รวม ${calculated.weight.toFixed(3)}` : ""} onChange={(value) => onUpdate("weight", limitReceiptWeightInput(value))} />
     </div>
     <div className="mt-1 flex items-center justify-between rounded-md bg-[#F8ECEB] px-2 py-1 sm:mt-1.5 sm:rounded-lg sm:px-2.5 sm:py-1.5"><span className="text-[9px] font-bold text-[#777] sm:text-[10px]">ยอดรายการ</span><b className="text-xs text-[#96342F] sm:text-sm">฿{formatInputNumber(calculated.amount, 2)} <span className="ml-0.5 text-[8px] text-[#777] sm:ml-1 sm:text-[10px]">{calculated.weight.toFixed(3)} กก.</span></b></div>
     <button onClick={onClear} className="mt-0.5 text-[8px] font-bold text-[#777] underline sm:mt-1 sm:text-[9px]">ล้างค่า</button>

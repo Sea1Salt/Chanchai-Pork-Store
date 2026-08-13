@@ -15,8 +15,10 @@ import {
   buildReceiptItems,
   getNextReceiptId,
   getReceiptDateKey,
+  limitReceiptWeightInput,
   normalizePorkReceipts,
   receiptItemsAreValid,
+  roundReceiptWeight,
   summarizeReceiptItems,
 } from "../src/features/receiving/receivingDomain.js";
 
@@ -101,6 +103,19 @@ test("receiving items reuse the dynamic three-field calculator", () => {
   assert.equal(items[0].unitCost, 100);
   assert.equal(receiptItemsAreValid(items), true);
   assert.deepEqual(summarizeReceiptItems(items), { totalCost: 150, totalWeight: 1.5 });
+});
+
+test("receiving weights are limited and stored to three decimal places", () => {
+  assert.equal(limitReceiptWeightInput("0.7142857142857143"), "0.714");
+  assert.equal(limitReceiptWeightInput("1.2345+0.6789"), "1.234+0.678");
+  assert.equal(roundReceiptWeight(100 / 140), 0.714);
+
+  const [item] = buildReceiptItems(
+    [{ id: "P004", name: "ซี่โครง" }],
+    { P004: { amount: "100", weight: "", price: "140", drivers: ["amount", "price"] } }
+  );
+  assert.equal(item.weight, 0.714);
+  assert.equal(summarizeReceiptItems([{ weight: 0.7144 }, { weight: 0.7144 }]).totalWeight, 1.429);
 });
 
 test("invalid receiving lines cannot be saved", () => {

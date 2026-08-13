@@ -1,5 +1,22 @@
 import { calculateOrderLine, formatDateKey } from "../../domain/pos.js";
 
+export function roundReceiptWeight(value) {
+  const weight = Number(value || 0);
+  if (!Number.isFinite(weight)) return 0;
+  return Math.round((weight + Number.EPSILON) * 1_000) / 1_000;
+}
+
+export function limitReceiptWeightInput(value) {
+  return String(value ?? "")
+    .split("+")
+    .map((part) => {
+      const match = part.match(/^(\d*)(\.?)(\d*)$/);
+      if (!match) return part;
+      return `${match[1]}${match[2]}${match[3].slice(0, 3)}`;
+    })
+    .join("+");
+}
+
 export function getReceiptDateKey(receipt = {}) {
   if (receipt.receivedAt) return formatDateKey(receipt.receivedAt);
   const match = String(receipt.receiptId || "").match(/RCV-(\d{4})(\d{2})(\d{2})-/);
@@ -33,13 +50,13 @@ export function normalizePorkReceipts(rows = []) {
     receiverName: String(receipt.receiverName || ""),
     note: String(receipt.note || ""),
     totalCost: Number(receipt.totalCost || 0),
-    totalWeight: Number(receipt.totalWeight || 0),
+    totalWeight: roundReceiptWeight(receipt.totalWeight),
     items: (receipt.items || []).map((item) => ({
       ...item,
       productId: String(item.productId || ""),
       name: String(item.name || ""),
       amount: Number(item.amount || 0),
-      weight: Number(item.weight || 0),
+      weight: roundReceiptWeight(item.weight),
       unitCost: Number(item.unitCost || item.price || 0),
       customItem: item.customItem === true || String(item.customItem).toLowerCase() === "true",
     })),
@@ -53,7 +70,7 @@ export function buildReceiptItems(products = [], lines = {}) {
       productId: product.id,
       name: product.name,
       amount: calculated.amount,
-      weight: calculated.weight,
+      weight: roundReceiptWeight(calculated.weight),
       unitCost: calculated.price,
       customItem: Boolean(product.isCustomItem),
     };
@@ -67,10 +84,14 @@ export function receiptItemsAreValid(items = []) {
 }
 
 export function summarizeReceiptItems(items = []) {
-  return items.reduce((summary, item) => ({
+  const totals = items.reduce((summary, item) => ({
     totalCost: summary.totalCost + Number(item.amount || 0),
     totalWeight: summary.totalWeight + Number(item.weight || 0),
   }), { totalCost: 0, totalWeight: 0 });
+  return {
+    ...totals,
+    totalWeight: roundReceiptWeight(totals.totalWeight),
+  };
 }
 
 export function createClientRequestId() {
