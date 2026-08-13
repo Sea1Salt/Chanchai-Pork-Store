@@ -34,13 +34,21 @@ export async function callAppsScript(action, payload = {}) {
       redirect: "follow",
     });
 
+    const responseText = await response.text();
+    const upstreamMetadata = {
+      upstreamStatus: Number(response.status || 0),
+      upstreamContentType: String(response.headers?.get?.("content-type") || "").slice(0, 120),
+      upstreamBodyLength: Buffer.byteLength(responseText, "utf8"),
+    };
+
     let data;
     try {
-      data = await response.json();
+      data = JSON.parse(responseText);
     } catch {
       const error = new Error("Google Sheets returned an invalid response.");
       error.code = "UPSTREAM_INVALID_RESPONSE";
       error.statusCode = 502;
+      Object.assign(error, upstreamMetadata);
       throw error;
     }
 
@@ -48,6 +56,7 @@ export async function callAppsScript(action, payload = {}) {
       const error = new Error(data?.error || "Google Sheets request failed.");
       error.code = data?.code || "UPSTREAM_REQUEST_FAILED";
       error.statusCode = mapUpstreamStatus(error.code);
+      Object.assign(error, upstreamMetadata);
       throw error;
     }
 
@@ -57,6 +66,7 @@ export async function callAppsScript(action, payload = {}) {
       result: "ok",
       durationMs: Date.now() - startedAt,
       upstreamDurationMs: data?.durationMs,
+      ...upstreamMetadata,
     });
     return data;
   } catch (error) {
@@ -79,6 +89,9 @@ export async function callAppsScript(action, payload = {}) {
       result: "error",
       code: String(error?.code || "UPSTREAM_ERROR"),
       durationMs: Date.now() - startedAt,
+      upstreamStatus: error?.upstreamStatus,
+      upstreamContentType: error?.upstreamContentType,
+      upstreamBodyLength: error?.upstreamBodyLength,
     });
     throw error;
   } finally {
@@ -96,6 +109,15 @@ function logRequest(entry) {
     durationMs: Number(entry.durationMs || 0),
     upstreamDurationMs: Number.isFinite(Number(entry.upstreamDurationMs))
       ? Number(entry.upstreamDurationMs)
+      : undefined,
+    upstreamStatus: Number.isFinite(Number(entry.upstreamStatus))
+      ? Number(entry.upstreamStatus)
+      : undefined,
+    upstreamContentType: entry.upstreamContentType
+      ? String(entry.upstreamContentType).slice(0, 120)
+      : undefined,
+    upstreamBodyLength: Number.isFinite(Number(entry.upstreamBodyLength))
+      ? Number(entry.upstreamBodyLength)
       : undefined,
   };
   const write = entry.result === "ok" ? console.info : console.warn;

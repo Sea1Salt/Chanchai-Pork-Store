@@ -27,8 +27,8 @@ let loginSellerCache = {
 
 const LOGIN_SELLER_CACHE_TTL_MS = 5 * 60_000;
 const LOGIN_SELLER_STALE_TTL_MS = 30 * 60_000;
-const AUTH_READ_RETRY_DELAY_MS = 350;
-const AUTH_READ_RETRY_MAX_FIRST_ATTEMPT_MS = 15_000;
+const AUTH_UPSTREAM_RETRY_DELAY_MS = 350;
+const AUTH_UPSTREAM_RETRY_MAX_FIRST_ATTEMPT_MS = 15_000;
 const TRANSIENT_UPSTREAM_CODES = new Set([
   "UPSTREAM_INVALID_RESPONSE",
   "UPSTREAM_REQUEST_FAILED",
@@ -130,44 +130,57 @@ async function loadLoginSellers() {
 
 async function fetchLoginSellers() {
   if (legacyBackendDetected && canUseLegacyBackendFallback()) {
-    const data = await callAuthRead("getInitialData");
+    const data = await callAuthActionWithRetry("getInitialData");
     return (data.sellers || []).map(toPublicSeller);
   }
 
   try {
-    const data = await callAuthRead("getLoginSellers");
+    const data = await callAuthActionWithRetry("getLoginSellers");
     return (data.sellers || []).map(toPublicSeller);
   } catch (error) {
     if (!canUseLegacyBackend(error)) throw error;
     legacyBackendDetected = true;
-    const data = await callAuthRead("getInitialData");
+    const data = await callAuthActionWithRetry("getInitialData");
     return (data.sellers || []).map(toPublicSeller);
   }
 }
 
-async function callAuthRead(action) {
-  const startedAt = Date.now();
+export async function callAuthActionWithRetry(action, payload = {}, dependencies = {}) {
+  const execute = dependencies.execute || executeDataAction;
+  const wait = dependencies.wait || delay;
+  const now = dependencies.now || Date.now;
+  const onRetry = dependencies.onRetry || logAuthRetry;
+  const startedAt = now();
+
   try {
-    return await executeDataAction(action);
+    return await execute(action, payload);
   } catch (error) {
-    const elapsedMs = Date.now() - startedAt;
+    const elapsedMs = now() - startedAt;
     if (!isFastTransientUpstreamError(error, elapsedMs)) throw error;
 
-    console.warn(JSON.stringify({
-      event: "auth_read_retry",
+    onRetry({
       action,
       code: String(error?.code || "UPSTREAM_ERROR"),
       firstAttemptMs: elapsedMs,
-    }));
-    await delay(AUTH_READ_RETRY_DELAY_MS);
-    return executeDataAction(action);
+    });
+    await wait(AUTH_UPSTREAM_RETRY_DELAY_MS);
+    return execute(action, payload);
   }
 }
 
 function isFastTransientUpstreamError(error, elapsedMs) {
-  if (elapsedMs > AUTH_READ_RETRY_MAX_FIRST_ATTEMPT_MS) return false;
+  if (elapsedMs > AUTH_UPSTREAM_RETRY_MAX_FIRST_ATTEMPT_MS) return false;
   if (TRANSIENT_UPSTREAM_CODES.has(String(error?.code || ""))) return true;
   return error?.name === "TypeError";
+}
+
+function logAuthRetry(entry) {
+  console.warn(JSON.stringify({
+    event: "auth_upstream_retry",
+    action: String(entry.action || "unknown"),
+    code: String(entry.code || "UPSTREAM_ERROR"),
+    firstAttemptMs: Number(entry.firstAttemptMs || 0),
+  }));
 }
 
 function delay(milliseconds) {
@@ -176,11 +189,15 @@ function delay(milliseconds) {
 
 async function authenticateWithRepository(sellerId, pin) {
   if (legacyBackendDetected && canUseLegacyBackendFallback()) {
-    return authenticateFromLegacyInitialData(await executeDataAction("getInitialData"), sellerId, pin);
+    return authenticateFromLegacyInitialData(
+      await callAuthActionWithRetry("getInitialData"),
+      sellerId,
+      pin
+    );
   }
 
   try {
-    const data = await executeDataAction("loginSeller", { sellerId, pin });
+    const data = await callAuthActionWithRetry("loginSeller", { sellerId, pin });
     return {
       seller: toPublicSeller(data.seller),
       initialData: sanitizeInitialData(data.initialData),
@@ -188,7 +205,11 @@ async function authenticateWithRepository(sellerId, pin) {
   } catch (error) {
     if (!canUseLegacyBackend(error)) throw error;
     legacyBackendDetected = true;
-    return authenticateFromLegacyInitialData(await executeDataAction("getInitialData"), sellerId, pin);
+    return authenticateFromLegacyInitialData(
+      await callAuthActionWithRetry("getInitialData"),
+      sellerId,
+      pin
+    );
   }
 }
 
