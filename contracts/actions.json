@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "actions": {
+    "getLoginSellers": { "channel": "auth", "readOnly": true, "roles": [] },
+    "loginSeller": { "channel": "auth", "readOnly": false, "roles": [] },
+    "getInitialData": { "channel": "auth-pos", "readOnly": true, "roles": ["Seller", "Manager", "Admin"] },
+    "getSellers": { "channel": "pos", "readOnly": true, "roles": ["Admin"] },
+    "createOrder": { "channel": "pos", "readOnly": false, "roles": ["Seller", "Manager", "Admin"] },
+    "updateOrder": { "channel": "pos", "readOnly": false, "roles": ["Seller", "Manager", "Admin"] },
+    "updateOrderStatus": { "channel": "pos", "readOnly": false, "roles": ["Seller", "Manager", "Admin"] },
+    "deleteOrder": { "channel": "pos", "readOnly": false, "roles": ["Seller", "Manager", "Admin"] },
+    "getPorkReceipts": { "channel": "pos", "readOnly": true, "roles": ["Manager", "Admin"] },
+    "createPorkReceipt": { "channel": "pos", "readOnly": false, "roles": ["Manager", "Admin"] },
+    "updatePorkReceipt": { "channel": "pos", "readOnly": false, "roles": ["Manager", "Admin"] },
+    "deletePorkReceipt": { "channel": "pos", "readOnly": false, "roles": ["Manager", "Admin"] },
+    "upsertCustomer": { "channel": "pos", "readOnly": false, "roles": ["Seller", "Manager", "Admin"] },
+    "deleteCustomer": { "channel": "pos", "readOnly": false, "roles": ["Manager", "Admin"] },
+    "createSeller": { "channel": "pos", "readOnly": false, "roles": ["Admin"] },
+    "updateSeller": { "channel": "pos", "readOnly": false, "roles": ["Admin"] },
+    "setSellerActive": { "channel": "pos", "readOnly": false, "roles": ["Admin"] },
+    "deleteSeller": { "channel": "pos", "readOnly": false, "roles": ["Admin"] },
+    "getProducts": { "channel": "pos", "readOnly": true, "roles": ["Manager", "Admin"] },
+    "createProduct": { "channel": "pos", "readOnly": false, "roles": ["Manager", "Admin"] },
+    "deleteProduct": { "channel": "pos", "readOnly": false, "roles": ["Manager", "Admin"] },
+    "updateProductPrice": { "channel": "pos", "readOnly": false, "roles": ["Manager", "Admin"] },
+    "updateProductPrices": { "channel": "pos", "readOnly": false, "roles": ["Manager", "Admin"] }
+  }
+}

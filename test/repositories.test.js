@@ -18,8 +18,10 @@ test("repository contract exposes every protected POS action", () => {
   assert.equal(POS_ACTION_ROLES.createOrder.includes("Seller"), true);
   assert.equal(POS_ACTION_ROLES.createSeller.includes("Seller"), false);
   assert.deepEqual(POS_ACTION_ROLES.updateProductPrices, ["Manager", "Admin"]);
+  assert.deepEqual(POS_ACTION_ROLES.deleteProduct, ["Manager", "Admin"]);
   assert.equal(assertDataAction("getLoginSellers"), "getLoginSellers");
   assert.equal(assertDataAction("updateProductPrices"), "updateProductPrices");
+  assert.equal(assertDataAction("deleteProduct"), "deleteProduct");
   assert.throws(
     () => assertDataAction("maintenanceAction"),
     (error) => error.code === "UNKNOWN_ACTION" && error.statusCode === 400

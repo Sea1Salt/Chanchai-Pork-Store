@@ -48,3 +48,15 @@ src/
 ```
 
 `@/*` imports are configured in `vite.config.js` and `jsconfig.json`.
+
+## Codex agent team
+
+This repository includes project-scoped Codex agents for frontend, backend, and QA work under `.codex/agents/`. Repository skills live under `.agents/skills/`, and ownership rules live in the root and scoped `AGENTS.md` files.
+
+Run the complete local verification gate with:
+
+```bash
+npm.cmd run verify
+```
+
+See `docs/agent/architecture.md` for routing and `qa/release-checklist.md` for release gates.

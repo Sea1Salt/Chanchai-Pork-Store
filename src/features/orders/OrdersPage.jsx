@@ -15,7 +15,24 @@ import { AppShell, InfoBox, PageTitle } from "@/components/pos/common";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { formatDateKey, formatThaiDate, formatThaiMonth, shiftMonth } from "@/domain/pos";
+import {
+  calculateOrderLine,
+  formatDateKey,
+  formatInputNumber,
+  formatThaiDate,
+  formatThaiMonth,
+  getOrderLineDrivers,
+  hasArithmeticOperator,
+  shiftMonth,
+} from "@/domain/pos";
+import {
+  ORDER_CATEGORY_FILTER_ALL,
+  ORDER_CATEGORY_FILTER_GENERAL,
+  ORDER_CATEGORY_FILTER_UNASSIGNED,
+  ORDER_CATEGORY_GENERAL_LABEL,
+  ORDER_CATEGORY_UNASSIGNED_LABEL,
+} from "@/features/orders/orderCategory";
+import NumericExpressionInput from "@/features/sales/components/NumericExpressionInput";
 
 const FILTERS = [
   ["all", "ทั้งหมด"],
@@ -28,6 +45,94 @@ const FILTERS = [
   ["cancelled", "ยกเลิก"],
 ];
 const WEEK_DAYS = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
+
+function FilterChip({ active, label, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      title={label}
+      className={`h-6 max-w-[220px] shrink-0 truncate rounded-full px-2 text-[9px] font-bold transition sm:h-7 sm:px-2.5 sm:text-[10px] lg:h-auto lg:max-w-[260px] lg:px-4 lg:py-2 lg:text-sm ${
+        active
+          ? "bg-[#96342F] text-white"
+          : "bg-[#F3F3F3] text-[#777] hover:bg-[#E8E8E8]"
+      }`}
+    >
+      {label}
+    </button>
+  );
+}
+
+function OrderFilters({ list }) {
+  const categoryChips = [
+    {
+      value: ORDER_CATEGORY_FILTER_ALL,
+      label: `ทุกหมวด · ${list.categorySummary.totalCount}`,
+    },
+    ...list.categorySummary.categories.map((category) => ({
+      value: category.value,
+      label: `${category.label} · ${category.count}`,
+    })),
+    {
+      value: ORDER_CATEGORY_FILTER_GENERAL,
+      label: `${ORDER_CATEGORY_GENERAL_LABEL} · ${list.categorySummary.generalCount}`,
+    },
+    {
+      value: ORDER_CATEGORY_FILTER_UNASSIGNED,
+      label: `${ORDER_CATEGORY_UNASSIGNED_LABEL} · ${list.categorySummary.unassignedCount}`,
+    },
+  ];
+
+  return (
+    <Card className="min-w-0 overflow-hidden rounded-lg border bg-white shadow-sm sm:rounded-xl lg:rounded-3xl">
+      <CardContent className="min-w-0 space-y-1.5 p-2 sm:space-y-2 sm:p-3 lg:space-y-4 lg:p-5">
+        <div className="relative">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#777] lg:left-4" size={13} />
+          <Input
+            value={list.search}
+            onChange={(event) => list.onSearchChange(event.target.value)}
+            placeholder="ค้นหาเลขบิล ลูกค้า หรือผู้ขาย"
+            className="h-7 rounded-md border-[#DDD] pl-7 text-[10px] focus-visible:ring-[#96342F] sm:h-8 sm:rounded-lg sm:pl-8 sm:text-[11px] lg:h-12 lg:rounded-2xl lg:pl-12 lg:text-base"
+          />
+        </div>
+        <div
+          className="flex max-w-full gap-1 overflow-x-auto pb-0.5 sm:gap-1.5 sm:pb-1 lg:flex-wrap lg:gap-2 lg:overflow-visible lg:pb-0"
+          role="group"
+          aria-label="กรองบิลตามสถานะ"
+        >
+          {FILTERS.map(([id, label]) => (
+            <FilterChip
+              key={id}
+              active={list.filter === id}
+              label={label}
+              onClick={() => list.onFilterChange(id)}
+            />
+          ))}
+        </div>
+        <div>
+          <p className="mb-1 text-[9px] font-black text-[#777] sm:text-[10px] lg:mb-2 lg:text-xs">
+            หมวดหมู่ลูกค้า
+          </p>
+          <div
+            className="flex max-w-full gap-1 overflow-x-auto pb-0.5 sm:gap-1.5 sm:pb-1 lg:flex-wrap lg:gap-2 lg:overflow-visible lg:pb-0"
+            role="group"
+            aria-label="กรองบิลตามหมวดหมู่ลูกค้า"
+          >
+            {categoryChips.map((category) => (
+              <FilterChip
+                key={category.value}
+                active={list.categoryFilter === category.value}
+                label={category.label}
+                onClick={() => list.onCategoryFilterChange(category.value)}
+              />
+            ))}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
 
 function CalendarPanel({ selectedDate, calendarDays, onDateChange }) {
   return (
@@ -66,15 +171,18 @@ function CalendarPanel({ selectedDate, calendarDays, onDateChange }) {
 }
 
 function OrderCard({ order, synced, renderStatusBadge, renderSyncBadge, onRetry, onPaid, onDelivered, onOpen, onPrint, onExport, onRequestDelete, receiptBusy }) {
+  const customerName = order.customerName || "ลูกค้าทั่วไป";
+  const sellerName = order.seller || "-";
+
   return (
     <Card className={`rounded-xl border bg-white shadow-sm lg:rounded-3xl ${order.sheetSyncStatus === "failed" ? "border-[#D9AAA6]" : ""}`}>
       <CardContent className="p-2 lg:p-5">
-        <div className="mb-1.5 flex items-start justify-between gap-1.5 lg:mb-4 lg:gap-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-1 lg:gap-2"><h3 className="text-xs font-black lg:text-xl">{order.orderId}</h3>{renderSyncBadge(order)}</div>
-            <p className="mt-px text-[9px] leading-tight text-[#777] lg:mt-1 lg:text-sm">{order.customerName} · {order.time} · {order.seller}</p>
+        <div className="mb-1.5 flex min-w-0 items-start justify-between gap-1.5 lg:mb-4 lg:gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-1 lg:gap-2"><h3 title={`${customerName} · ${sellerName}`} className="min-w-0 truncate text-xs font-black lg:text-xl">{customerName} · {sellerName}</h3><span className="shrink-0">{renderSyncBadge(order)}</span></div>
+            <p title={`${order.orderId} · ${order.time}`} className="mt-px truncate text-[9px] leading-tight text-[#777] lg:mt-1 lg:text-sm">{order.orderId} · {order.time}</p>
           </div>
-          <div className="flex items-start gap-1.5 lg:gap-2">
+          <div className="flex shrink-0 items-start gap-1.5 lg:gap-2">
             <div className="text-right"><p className="text-sm font-black leading-tight text-[#96342F] lg:text-2xl">฿{order.total.toLocaleString()}</p>{renderStatusBadge(order.orderStatus, true)}</div>
             <button
               type="button"
@@ -131,11 +239,106 @@ function DeleteOrderDialog({ order, deleting, error, onCancel, onConfirm }) {
   );
 }
 
+function createEditableOrderLine(item) {
+  const amount = String(item.amount ?? "");
+  const price = String(item.price ?? "");
+  const weight = Number(item.weight || 0) > 0 ? Number(item.weight).toFixed(3) : "";
+  const drivers = amount && price ? ["amount", "price"] : weight && price ? ["weight", "price"] : [];
+  return { amount, price, weight, drivers };
+}
+
+function updateEditableOrderLine(line, field, value) {
+  const hasValue = String(value ?? "").trim() !== "";
+  let drivers = getOrderLineDrivers(line).filter((driver) => driver !== field);
+  if (hasValue) drivers = [...drivers, field].slice(-2);
+  return { ...line, [field]: value, drivers };
+}
+
+function EditableOrderLineCard({ orderId, item, line, onChange }) {
+  const calculated = calculateOrderLine(line);
+  const drivers = getOrderLineDrivers(line);
+  const amountDerived = drivers.length === 2 && !drivers.includes("amount");
+  const priceDerived = drivers.length === 2 && !drivers.includes("price");
+  const weightDerived = drivers.length === 2 && !drivers.includes("weight");
+  const inputClasses = "mt-0.5 h-8 rounded-lg border-[#DDD] px-2 text-[10px] font-black focus-visible:ring-[#96342F] sm:text-xs lg:h-10 lg:rounded-xl";
+  const labelClasses = "text-[9px] font-black uppercase text-[#777] sm:text-[10px]";
+  const footerClasses = "mt-0.5 block min-h-3 truncate text-[8px] font-bold";
+
+  return (
+    <div className="rounded-xl border border-[#ECECEC] p-2 sm:rounded-2xl sm:p-4">
+      <p className="truncate text-xs font-black lg:text-base">{item.name}</p>
+      <div className="mt-1.5 grid grid-cols-3 gap-1.5 sm:mt-2 sm:gap-2">
+        <NumericExpressionInput
+          id={`edit-order-amount-${orderId}-${item.productId}`}
+          label="ราคารวม"
+          value={amountDerived && calculated.amount > 0 ? formatInputNumber(calculated.amount, 2) : amountDerived ? "" : line.amount}
+          derived={amountDerived}
+          footer={amountDerived ? "คำนวณอัตโนมัติ" : hasArithmeticOperator(line.amount) ? `รวม ${formatInputNumber(calculated.amount, 2)}` : ""}
+          labelClassName={labelClasses}
+          inputClassName={inputClasses}
+          footerClassName={footerClasses}
+          onChange={(value) => onChange("amount", value)}
+        />
+        <NumericExpressionInput
+          id={`edit-order-price-${orderId}-${item.productId}`}
+          label="ราคา/กก."
+          value={priceDerived && calculated.price > 0 ? formatInputNumber(calculated.price, 2) : priceDerived ? "" : line.price}
+          derived={priceDerived}
+          footer={priceDerived ? "คำนวณอัตโนมัติ" : hasArithmeticOperator(line.price) ? `รวม ${formatInputNumber(calculated.price, 2)}` : ""}
+          labelClassName={labelClasses}
+          inputClassName={inputClasses}
+          footerClassName={footerClasses}
+          onChange={(value) => onChange("price", value)}
+        />
+        <NumericExpressionInput
+          id={`edit-order-weight-${orderId}-${item.productId}`}
+          label="น้ำหนัก"
+          value={weightDerived && calculated.weight > 0 ? calculated.weight.toFixed(3) : weightDerived ? "" : line.weight}
+          derived={weightDerived}
+          maximumFractionDigits={3}
+          limitFractionDigitsWhileTyping
+          placeholder="0.000"
+          footer={weightDerived ? "คำนวณอัตโนมัติ" : hasArithmeticOperator(line.weight) ? `รวม ${calculated.weight.toFixed(3)}` : ""}
+          labelClassName={labelClasses}
+          inputClassName={inputClasses}
+          footerClassName={footerClasses}
+          onChange={(value) => onChange("weight", value)}
+        />
+      </div>
+    </div>
+  );
+}
+
 function OrderDetailModal({ order, synced, updating, syncError, receiptBusy, receiptError, renderStatusBadge, renderSyncBadge, onClose, onRetry, onUpdate, onPrint, onExport }) {
   const items = order.items || [];
-  const subtotal = items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  const [editLines, setEditLines] = useState(() => Object.fromEntries(
+    items.map((item) => [item.productId, createEditableOrderLine(item)])
+  ));
+  const [lineError, setLineError] = useState("");
+  const calculatedItems = items.map((item) => {
+    const calculated = calculateOrderLine(editLines[item.productId]);
+    return { ...item, amount: calculated.amount, price: calculated.price, weight: calculated.weight };
+  });
+  const subtotal = calculatedItems.reduce((sum, item) => sum + Number(item.amount || 0), 0);
   const total = Math.floor(subtotal);
   const rounding = subtotal - total;
+  const updateLine = (productId, field, value) => {
+    setLineError("");
+    setEditLines((current) => ({
+      ...current,
+      [productId]: updateEditableOrderLine(current[productId], field, value),
+    }));
+  };
+  const submitUpdate = () => {
+    if (calculatedItems.length === 0 || calculatedItems.some((item) => (
+      !(item.amount > 0) || !(item.price > 0) || !(item.weight > 0)
+    ))) {
+      setLineError("กรุณากรอกยอดเงิน ราคา/กก. และน้ำหนักให้ครบ โดยใช้รูปแบบตัวเลขที่ถูกต้อง");
+      return;
+    }
+    setLineError("");
+    onUpdate(order.orderId, calculatedItems);
+  };
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-2 py-2 sm:px-4 sm:py-6">
       <Card className="max-h-[96vh] w-full max-w-4xl overflow-y-auto rounded-xl border bg-white shadow-2xl lg:max-h-[92vh] lg:rounded-3xl">
@@ -146,7 +349,7 @@ function OrderDetailModal({ order, synced, updating, syncError, receiptBusy, rec
           </div>
           <div className="grid gap-3 lg:grid-cols-[1fr_320px] lg:gap-6">
             <div className="space-y-3 sm:space-y-5">
-              <div><h4 className="mb-2 text-sm font-black sm:mb-3 sm:text-xl">แก้ไขรายการสินค้า</h4><div className="space-y-2 sm:space-y-3">{items.map((item) => <div key={item.productId} className="grid grid-cols-[1fr_110px] items-center gap-2 rounded-xl border border-[#ECECEC] p-2 sm:gap-3 sm:rounded-2xl sm:p-4 md:grid-cols-[1fr_180px]"><div><p className="text-xs font-black lg:text-base">{item.name}</p><p className="text-[9px] text-[#777] sm:text-sm">ราคา {item.price} บาท/กก. · {Number(item.weight || 0).toFixed(3)} กก.</p></div><div><label className="mb-0.5 block text-[9px] font-black uppercase text-[#777] sm:text-xs">ยอดเงิน</label><Input id={`edit-order-item-${order.orderId}-${item.productId}`} defaultValue={item.amount} inputMode="decimal" className="h-8 rounded-lg border-[#DDD] text-xs font-black focus-visible:ring-[#96342F] lg:h-12 lg:rounded-2xl lg:text-lg" /></div></div>)}</div></div>
+              <div><h4 className="mb-2 text-sm font-black sm:mb-3 sm:text-xl">แก้ไขรายการสินค้า</h4><div className="space-y-2 sm:space-y-3">{items.map((item) => <EditableOrderLineCard key={item.productId} orderId={order.orderId} item={item} line={editLines[item.productId]} onChange={(field, value) => updateLine(item.productId, field, value)} />)}</div>{lineError && <p role="alert" className="mt-2 rounded-xl bg-[#F8ECEB] px-3 py-2 text-xs font-bold text-[#B94A43]">{lineError}</p>}</div>
               <div className="grid grid-cols-2 gap-2 sm:gap-5">
                 <div><h4 className="mb-1.5 text-xs font-black sm:mb-3 sm:text-lg">สถานะชำระเงิน</h4><div className="grid gap-1.5 sm:gap-3">{[["paid", "จ่ายแล้ว"], ["unpaid", "ยังไม่จ่าย"]].map(([value, label]) => <label key={value} className="flex cursor-pointer items-center justify-between rounded-lg border border-[#ECECEC] p-2 text-[10px] font-black lg:rounded-2xl lg:p-4 lg:text-base"><span>{label}</span><input name={`edit-payment-${order.orderId}`} type="radio" defaultChecked={order.paymentStatus === value} value={value} /></label>)}</div></div>
                 <div><h4 className="mb-1.5 text-xs font-black sm:mb-3 sm:text-lg">สถานะจัดส่ง</h4><div className="grid gap-1.5 sm:gap-3">{[["pickup", "รับเอง"], ["pending", "รอจัดส่ง"], ["delivered", "ส่งแล้ว"]].map(([value, label]) => <label key={value} className="flex cursor-pointer items-center justify-between rounded-lg border border-[#ECECEC] p-2 text-[10px] font-black lg:rounded-2xl lg:p-4 lg:text-base"><span>{label}</span><input name={`edit-delivery-${order.orderId}`} type="radio" defaultChecked={order.deliveryStatus === value} value={value} /></label>)}</div></div>
@@ -158,7 +361,7 @@ function OrderDetailModal({ order, synced, updating, syncError, receiptBusy, rec
               {!synced && <p className="mt-3 rounded-xl bg-[#EFF6FF] px-3 py-2 text-xs font-bold text-[#2563EB]">บิลนี้ยังไม่ซิงก์สำเร็จ แก้ไขได้หลังบันทึกลง Google Sheets แล้ว</p>}
               <div className="mt-3 grid gap-2 sm:mt-6 sm:gap-3">
                 {order.sheetSyncStatus === "failed" && <Button onClick={() => onRetry(order.orderId)} className="h-9 rounded-lg bg-[#96342F] text-xs font-black hover:bg-[#742622] lg:h-12 lg:rounded-2xl lg:text-sm">ลองบันทึกลงชีทอีกครั้ง</Button>}
-                <Button onClick={() => onUpdate(order.orderId)} disabled={updating || !synced} className="h-9 rounded-lg bg-[#96342F] text-xs font-black hover:bg-[#742622] disabled:opacity-60 lg:h-12 lg:rounded-2xl lg:text-sm">{updating ? "กำลังบันทึกลงชีท..." : "บันทึกแก้ไขบิล"}</Button>
+                <Button onClick={submitUpdate} disabled={updating || !synced} className="h-9 rounded-lg bg-[#96342F] text-xs font-black hover:bg-[#742622] disabled:opacity-60 lg:h-12 lg:rounded-2xl lg:text-sm">{updating ? "กำลังบันทึกลงชีท..." : "บันทึกแก้ไขบิล"}</Button>
                 {syncError && <p className="rounded-xl border border-[#D9AAA6] bg-[#F8ECEB] px-3 py-2 text-sm font-bold text-[#B94A43]">บันทึกไม่สำเร็จ: {syncError}</p>}
                 <div className="grid grid-cols-2 gap-2 sm:gap-3"><Button onClick={() => onPrint(order)} variant="outline" className="h-9 rounded-lg px-2 text-xs font-black lg:h-12 lg:rounded-2xl lg:text-sm"><Printer size={17} className="mr-2" />พิมพ์ซ้ำ</Button><Button onClick={() => onExport(order)} disabled={receiptBusy} variant="outline" className="h-9 rounded-lg px-2 text-xs font-black disabled:opacity-50 lg:h-12 lg:rounded-2xl lg:text-sm"><FileText size={17} className="mr-2" />ดาวน์โหลด</Button></div>
                 {receiptError && <p className="rounded-xl border border-[#D9AAA6] bg-[#F8ECEB] px-3 py-2 text-xs font-bold text-[#B94A43]">PDF: {receiptError}</p>}
@@ -215,7 +418,7 @@ export default function OrdersPage({ appShellProps, calendar, list, receipt, act
         <CalendarPanel selectedDate={calendar.selectedDate} calendarDays={calendar.days} onDateChange={calendar.onDateChange} />
         <div className="min-w-0 space-y-2 lg:space-y-5">
           <div className="grid grid-cols-4 gap-1.5 lg:gap-3"><InfoBox label="จำนวนบิล" value={`${calendar.summary.count} บิล`} compact /><InfoBox label="ยอดรวม" value={`฿${calendar.summary.total.toLocaleString()}`} compact /><InfoBox label="ยังไม่จ่าย" value={`${calendar.summary.unpaid} บิล`} compact /><InfoBox label="รอจัดส่ง" value={`${calendar.summary.pending} บิล`} compact /></div>
-          <Card className="min-w-0 overflow-hidden rounded-lg border bg-white shadow-sm sm:rounded-xl lg:rounded-3xl"><CardContent className="min-w-0 space-y-1.5 p-2 sm:space-y-2 sm:p-3 lg:space-y-4 lg:p-5"><div className="relative"><Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#777] lg:left-4" size={13} /><Input value={list.search} onChange={(event) => list.onSearchChange(event.target.value)} placeholder="ค้นหาเลขบิล ลูกค้า หรือผู้ขาย" className="h-7 rounded-md border-[#DDD] pl-7 text-[10px] focus-visible:ring-[#96342F] sm:h-8 sm:rounded-lg sm:pl-8 sm:text-[11px] lg:h-12 lg:rounded-2xl lg:pl-12 lg:text-base" /></div><div className="flex max-w-full gap-1 overflow-x-auto pb-0.5 sm:gap-1.5 sm:pb-1 lg:flex-wrap lg:gap-2 lg:overflow-visible lg:pb-0">{FILTERS.map(([id, label]) => <button key={id} onClick={() => list.onFilterChange(id)} className={`h-6 shrink-0 rounded-full px-2 text-[9px] font-bold sm:h-7 sm:px-2.5 sm:text-[10px] lg:h-auto lg:px-4 lg:py-2 lg:text-sm ${list.filter === id ? "bg-[#96342F] text-white" : "bg-[#F3F3F3] text-[#777]"}`}>{label}</button>)}</div></CardContent></Card>
+          <OrderFilters list={list} />
           {list.filteredOrders.length === 0 ? <Card className="rounded-xl border border-dashed bg-white shadow-sm lg:rounded-3xl"><CardContent className="p-5 text-center lg:p-10"><CalendarDays className="mx-auto mb-2 h-5 w-5 text-[#96342F] lg:h-[34px] lg:w-[34px]" /><h3 className="text-sm font-black lg:text-xl">ไม่มีบิลในวันที่เลือก</h3><p className="mt-1 text-[11px] text-[#777] lg:text-sm">ลองเลือกวันอื่น หรือปรับตัวกรองและคำค้นหา</p></CardContent></Card> : <div className="grid gap-2 lg:grid-cols-2 lg:gap-4">{list.filteredOrders.map((order) => <OrderCard key={order.syncClientId || order.orderId} order={order} synced={isOrderSynced(order)} renderStatusBadge={renderStatusBadge} renderSyncBadge={renderSyncBadge} onRetry={actions.retrySync} onPaid={actions.markPaid} onDelivered={actions.markDelivered} onOpen={actions.openOrder} onPrint={receipt.print} onExport={receipt.exportPdf} onRequestDelete={requestDelete} receiptBusy={receipt.busy} />)}</div>}
         </div>
       </div>

@@ -4,11 +4,18 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "node server/dev.js",
+    "dev": "tsx watch server/dev.js",
     "dev:ui": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "node --test"
+    "test": "node --test",
+    "verify:contracts": "node scripts/verify-contracts.mjs",
+    "verify:apps-script": "node scripts/verify-apps-script.mjs",
+    "verify:security": "node scripts/verify-security.mjs",
+    "verify": "node scripts/verify.mjs",
+    "smoke:local": "node scripts/smoke-local.mjs",
+    "smoke:preview": "node scripts/smoke-url.mjs",
+    "smoke:production": "node scripts/smoke-url.mjs"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^4.3.4",

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pork POS Contract Change"
+  short_description: "Coordinate API contracts across all POS layers"
+  default_prompt: "Use $pork-pos-contract-change to plan and implement this API contract change safely."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pork POS Frontend"
+  short_description: "Implement React UI changes for Pork POS"
+  default_prompt: "Use $pork-pos-frontend to implement and verify this Pork POS frontend change."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pork POS Backend"
+  short_description: "Implement secure Pork POS server API changes"
+  default_prompt: "Use $pork-pos-backend to implement and test this Pork POS backend change."

@@ -5,10 +5,19 @@ import vm from "node:vm";
 import {
   buildCalendarDays,
   calculateOrderLine,
+  commitNumericExpression,
+  countCustomerCategories,
+  customerMatchesCategoryFilter,
+  dedupeCustomerCategories,
+  evaluateNumericExpression,
+  getCustomerCategoryFilterValue,
+  getCustomerCategoryValidationError,
   getNextEntityId,
   getNextOrderId,
   getReceiptTotals,
   normalizeCustomers,
+  normalizeCustomerCategory,
+  limitExpressionFractionDigits,
   parseAmountExpression,
   parseSavedProductIds,
 } from "../src/domain/pos.js";
@@ -35,8 +44,65 @@ test("calculateOrderLine derives weight from amount and price", () => {
   assert.equal(result.mode, "amount-price");
 });
 
-test("parseAmountExpression ignores invalid and non-positive terms", () => {
-  assert.equal(parseAmountExpression("100 + bad + 25.5 + 0"), 125.5);
+test("numeric expressions accept decimals, whitespace, addition, and subtraction", () => {
+  assert.deepEqual(evaluateNumericExpression("  .5 + 1.25 - .25  "), {
+    status: "valid",
+    value: 1.5,
+  });
+  assert.equal(parseAmountExpression("100 + 20 - 5"), 115);
+});
+
+test("numeric expressions reject malformed, incomplete, and negative results", () => {
+  assert.deepEqual(evaluateNumericExpression("100+"), { status: "incomplete", value: 0 });
+  assert.deepEqual(evaluateNumericExpression("100++20"), { status: "invalid", value: 0 });
+  assert.deepEqual(evaluateNumericExpression("100--20"), { status: "invalid", value: 0 });
+  assert.deepEqual(evaluateNumericExpression("100 + bad + 25.5"), { status: "invalid", value: 0 });
+  assert.deepEqual(evaluateNumericExpression("5-10"), { status: "invalid", value: 0 });
+  assert.equal(parseAmountExpression("100 + bad + 25.5 + 0"), 0);
+});
+
+test("numeric expression commit preserves empty and zero and rounds valid totals", () => {
+  assert.deepEqual(evaluateNumericExpression("   "), { status: "empty", value: 0 });
+  assert.deepEqual(commitNumericExpression("   ", 3), { ok: true, value: "", number: 0 });
+  assert.deepEqual(commitNumericExpression("0", 3), { ok: true, value: "0", number: 0 });
+  assert.deepEqual(commitNumericExpression("1.23456", 3), { ok: true, value: "1.235", number: 1.235 });
+  assert.deepEqual(commitNumericExpression("100+", 3), { ok: false, value: "100+", number: 0 });
+});
+
+test("fraction limiting applies independently to every expression operand", () => {
+  assert.equal(
+    limitExpressionFractionDigits("1.2349 + .56789 - 2.0008", 3),
+    "1.234 + .567 - 2.000"
+  );
+});
+
+test("calculateOrderLine evaluates expressions in every driver pair", () => {
+  assert.deepEqual(
+    calculateOrderLine({
+      amount: "100+20-5",
+      price: "100+50-10",
+      drivers: ["amount", "price"],
+    }),
+    { amount: 115, weight: 0.821, price: 140, mode: "amount-price", drivers: ["amount", "price"] }
+  );
+
+  assert.deepEqual(
+    calculateOrderLine({
+      weight: "1+0.5-0.25",
+      price: "100+20-5",
+      drivers: ["weight", "price"],
+    }),
+    { amount: 143.75, weight: 1.25, price: 115, mode: "weight-price", drivers: ["weight", "price"] }
+  );
+
+  assert.deepEqual(
+    calculateOrderLine({
+      amount: "200+50-10",
+      weight: "2+0.5-0.1",
+      drivers: ["amount", "weight"],
+    }),
+    { amount: 240, weight: 2.4, price: 100, mode: "amount-weight", drivers: ["amount", "weight"] }
+  );
 });
 
 test("saved product ids are normalized and deduplicated", () => {
@@ -50,6 +116,45 @@ test("customer sheet values are normalized", () => {
 
   assert.deepEqual(customers[0].customPrices, { P001: 180 });
   assert.deepEqual(customers[0].savedProductIds, ["P001"]);
+  assert.equal(customers[0].category, "");
+});
+
+test("customer categories normalize whitespace and validate the 80 character limit", () => {
+  assert.equal(normalizeCustomerCategory("  ร้าน   กะเพรา  "), "ร้าน กะเพรา");
+  assert.equal(getCustomerCategoryValidationError("ก".repeat(80)), "");
+  assert.equal(
+    getCustomerCategoryValidationError("ก".repeat(81)),
+    "หมวดหมู่ต้องไม่เกิน 80 ตัวอักษร"
+  );
+});
+
+test("customer categories deduplicate case and spacing before Thai sorting and counting", () => {
+  assert.deepEqual(
+    dedupeCustomerCategories([" Food ", "food", "ร้าน   กะเพรา", "ร้าน กะเพรา", ""]),
+    ["Food", "ร้าน กะเพรา"]
+  );
+
+  const summary = countCustomerCategories([
+    { id: "GENERAL", systemProfile: true, category: "ร้านกะเพรา" },
+    { id: "C1", category: " Food " },
+    { id: "C2", category: "food" },
+    { id: "C3", category: "ร้าน   กะเพรา" },
+    { id: "C4" },
+  ]);
+  assert.deepEqual(summary.categories.map(({ label, count }) => ({ label, count })), [
+    { label: "ร้าน กะเพรา", count: 1 },
+    { label: "Food", count: 2 },
+  ]);
+  assert.equal(summary.unassignedCount, 1);
+});
+
+test("customer category filtering treats blank values as unassigned", () => {
+  assert.equal(getCustomerCategoryFilterValue("  "), "unassigned");
+  assert.equal(getCustomerCategoryFilterValue(" FOOD "), "category:food");
+  assert.equal(customerMatchesCategoryFilter({ category: "Food" }, "category:food"), true);
+  assert.equal(customerMatchesCategoryFilter({ category: "Food" }, "unassigned"), false);
+  assert.equal(customerMatchesCategoryFilter({ category: "" }, "unassigned"), true);
+  assert.equal(customerMatchesCategoryFilter({ systemProfile: true }, "category:food"), true);
 });
 
 test("entity ids continue from the highest matching prefix", () => {
@@ -139,12 +244,16 @@ test("Apps Script receiving save distinguishes create from update by version", (
   assert.doesNotMatch(script, /if \(receipt\.receiptId && !existing\) throw apiError_\("RECEIPT_NOT_FOUND"/);
 });
 
-test("Apps Script product catalog supports permanent other products safely", () => {
+test("Apps Script product catalog supports creating and deleting other products safely", () => {
   const script = fs.readFileSync(new URL("../apps-script/Code.gs", import.meta.url), "utf8");
   assert.match(script, /Products: \["id", "name", "price", "imageKey", "category", "active"\]/);
   assert.match(script, /function createProduct_\(payload\)/);
-  assert.match(script, /function setProductActive_\(payload\)/);
+  assert.match(script, /function deleteProduct_\(payload\)/);
+  assert.match(script, /deleteRow_\("Products", "id", productId\)/);
+  assert.match(script, /Only products in the other category can be deleted/);
+  assert.match(script, /preserveProductSequence_\(products\)/);
   assert.match(script, /generateProductId_\(products\)/);
+  assert.doesNotMatch(script, /setProductActive/);
   assert.match(script, /normalizeProductName_\(product\.name\) === normalizedName/);
   assert.match(script, /category: currentProduct\.category \|\| inferProductCategory_\(productId\)/);
   assert.match(script, /active: currentProduct\.active/);

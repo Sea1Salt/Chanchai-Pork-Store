@@ -1,4 +1,8 @@
-import { calculateOrderLine, formatDateKey } from "../../domain/pos.js";
+import {
+  calculateOrderLine,
+  formatDateKey,
+  limitExpressionFractionDigits,
+} from "../../domain/pos.js";
 
 export function roundReceiptWeight(value) {
   const weight = Number(value || 0);
@@ -7,14 +11,7 @@ export function roundReceiptWeight(value) {
 }
 
 export function limitReceiptWeightInput(value) {
-  return String(value ?? "")
-    .split("+")
-    .map((part) => {
-      const match = part.match(/^(\d*)(\.?)(\d*)$/);
-      if (!match) return part;
-      return `${match[1]}${match[2]}${match[3].slice(0, 3)}`;
-    })
-    .join("+");
+  return limitExpressionFractionDigits(value, 3);
 }
 
 export function getReceiptDateKey(receipt = {}) {

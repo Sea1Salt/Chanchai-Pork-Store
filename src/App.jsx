@@ -20,6 +20,11 @@ import SellPage from "@/features/sales/SellPage";
 import useOrderSync from "@/features/orders/hooks/useOrderSync";
 import useOrderSave from "@/features/orders/hooks/useOrderSave";
 import OrdersPage from "@/features/orders/OrdersPage";
+import {
+  buildOrderCategorySummary,
+  filterOrdersForList,
+  orderCategoryFilterIsAvailable,
+} from "@/features/orders/orderCategory";
 import usePorkReceiving from "@/features/receiving/hooks/usePorkReceiving";
 import { isOrderSynced, OrderSyncBadge, StatusBadge } from "@/features/orders/OrderBadges";
 import ReceiptSurface from "@/features/receipts/ReceiptSurface";
@@ -38,13 +43,18 @@ import {
   buildCalendarDays,
   buildDraftPrices,
   calculateOrderLine,
+  countCustomerCategories,
+  customerMatchesCategoryFilter,
   formatDateKey,
+  getCustomerCategoryFilterValue,
+  getCustomerCategoryValidationError,
   getNextEntityId,
   getNextOrderId,
   getOrderDateKey,
   getOrdersKg,
   makeDateWithCurrentTime,
   normalizeCustomers,
+  normalizeCustomerCategory,
   normalizeOrders,
   normalizeProfileName,
   normalizeSellers,
@@ -59,9 +69,9 @@ import {
   createProduct as createSheetProduct,
   deleteCustomer as deleteSheetCustomer,
   deleteOrder as deleteSheetOrder,
+  deleteProduct as deleteSheetProduct,
   getProducts as getSheetProducts,
   isBackendConfigured,
-  setProductActive as setSheetProductActive,
   updateOrder as updateSheetOrder,
   updateOrderStatus as updateSheetOrderStatus,
   updateProductPrice as updateSheetProductPrice,
@@ -79,6 +89,7 @@ export default function PorkPOSFrontend() {
     name: "ลูกค้าทั่วไป",
     address: "",
     note: "ใช้ราคากลาง และเริ่มบิลว่าง",
+    category: "",
     customPrices: {},
     savedProductIds: [],
     savedCustomProducts: [],
@@ -131,10 +142,12 @@ export default function PorkPOSFrontend() {
   const [profileError, setProfileError] = useState("");
   const [showEditCustomerModal, setShowEditCustomerModal] = useState(false);
   const [editingCustomerId, setEditingCustomerId] = useState(null);
+  const [profileSaving, setProfileSaving] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState("");
   const [newCustomerNote, setNewCustomerNote] = useState("");
   const [selectedCustomer, setSelectedCustomer] = useState(GENERAL_CUSTOMER_ID);
   const [customerSearch, setCustomerSearch] = useState("");
+  const [customerCategoryFilter, setCustomerCategoryFilter] = useState("all");
   const [products, setProducts] = useState(defaultProducts);
   const [priceCatalogProducts, setPriceCatalogProducts] = useState([]);
   const [priceCatalogLoaded, setPriceCatalogLoaded] = useState(false);
@@ -162,6 +175,7 @@ export default function PorkPOSFrontend() {
   const [orders, setOrders] = useState([]);
   const [selectedViewOrderId, setSelectedViewOrderId] = useState(null);
   const [orderFilter, setOrderFilter] = useState("all");
+  const [orderCategoryFilter, setOrderCategoryFilter] = useState("all");
   const [orderSearch, setOrderSearch] = useState("");
   const [selectedOrderDate, setSelectedOrderDate] = useState(() => formatDateKey(new Date()));
   const [dashboardRange, setDashboardRange] = useState("daily");
@@ -399,14 +413,38 @@ export default function PorkPOSFrontend() {
     loadPriceCatalog();
   }, [page, canManagePrices, priceCatalogLoaded, priceCatalogLoading]);
 
-  const filteredCustomers = allCustomers.filter((customer) => {
-    const query = customerSearch.toLowerCase();
-    return (
-      String(customer.name || "").toLowerCase().includes(query) ||
-      String(customer.address || "").toLowerCase().includes(query) ||
-      String(customer.note || "").toLowerCase().includes(query)
+  const customerCategorySummary = useMemo(
+    () => countCustomerCategories(
+      customers.filter((customer) => customer.id !== GENERAL_CUSTOMER_ID)
+    ),
+    [customers]
+  );
+  const filteredCustomers = useMemo(() => {
+    const query = customerSearch.trim().toLocaleLowerCase("th-TH");
+    const regularCustomers = customers.filter((customer) => {
+      if (customer.id === GENERAL_CUSTOMER_ID) return false;
+      const matchesSearch = !query || [
+        customer.name,
+        customer.category,
+        customer.address,
+        customer.note,
+      ].some((value) => String(value || "").toLocaleLowerCase("th-TH").includes(query));
+      return matchesSearch && customerMatchesCategoryFilter(customer, customerCategoryFilter);
+    });
+    return [generalCustomer, ...regularCustomers];
+  }, [customerCategoryFilter, customerSearch, customers]);
+
+  useEffect(() => {
+    if (customerCategoryFilter === "all") return;
+    if (customerCategoryFilter === "unassigned") {
+      if (customerCategorySummary.unassignedCount === 0) setCustomerCategoryFilter("all");
+      return;
+    }
+    const filterExists = customerCategorySummary.categories.some(
+      (category) => `category:${category.key}` === customerCategoryFilter
     );
-  });
+    if (!filterExists) setCustomerCategoryFilter("all");
+  }, [customerCategoryFilter, customerCategorySummary]);
 
   const orderDateSummary = useMemo(() => {
     return orders.reduce((summary, order) => {
@@ -430,7 +468,10 @@ export default function PorkPOSFrontend() {
   }, [orders]);
 
   const calendarDays = useMemo(() => buildCalendarDays(selectedOrderDate, orderDateSummary), [orderDateSummary, selectedOrderDate]);
-  const selectedDayOrders = orders.filter((order) => getOrderDateKey(order) === selectedOrderDate);
+  const selectedDayOrders = useMemo(
+    () => orders.filter((order) => getOrderDateKey(order) === selectedOrderDate),
+    [orders, selectedOrderDate]
+  );
   const selectedDaySummary = orderDateSummary[selectedOrderDate] || {
     count: 0,
     total: 0,
@@ -438,24 +479,28 @@ export default function PorkPOSFrontend() {
     pending: 0,
   };
 
-  const filteredOrders = selectedDayOrders.filter((order) => {
-    const query = orderSearch.toLowerCase();
-    const matchesSearch =
-      order.orderId.toLowerCase().includes(query) ||
-      order.customerName.toLowerCase().includes(query) ||
-      order.seller.toLowerCase().includes(query);
+  const orderCategorySummary = useMemo(
+    () => buildOrderCategorySummary(selectedDayOrders, customers, GENERAL_CUSTOMER_ID),
+    [customers, selectedDayOrders]
+  );
 
-    if (!matchesSearch) return false;
-    if (orderFilter === "all") return true;
-    if (orderFilter === "needs_action") return order.orderStatus === "active";
-    if (orderFilter === "completed") return order.orderStatus === "completed";
-    if (orderFilter === "unpaid") return order.paymentStatus === "unpaid";
-    if (orderFilter === "pending") return order.deliveryStatus === "pending";
-    if (orderFilter === "pickup") return order.deliveryStatus === "pickup";
-    if (orderFilter === "delivered") return order.deliveryStatus === "delivered";
-    if (orderFilter === "cancelled") return order.orderStatus === "cancelled";
-    return true;
-  });
+  useEffect(() => {
+    if (!orderCategoryFilterIsAvailable(orderCategoryFilter, orderCategorySummary)) {
+      setOrderCategoryFilter("all");
+    }
+  }, [orderCategoryFilter, orderCategorySummary]);
+
+  const filteredOrders = useMemo(
+    () => filterOrdersForList({
+      orders: selectedDayOrders,
+      search: orderSearch,
+      statusFilter: orderFilter,
+      categoryFilter: orderCategoryFilter,
+      customers,
+      generalCustomerId: GENERAL_CUSTOMER_ID,
+    }),
+    [customers, orderCategoryFilter, orderFilter, orderSearch, selectedDayOrders]
+  );
 
   const {
     dashboard,
@@ -471,7 +516,6 @@ export default function PorkPOSFrontend() {
     pendingDeliveryOrders,
     salesTrendData,
     salesHeatmapData,
-    topCustomerData,
   } = useDashboardData({ orders, products, sellers, range: dashboardRange });
 
   function readCustomerPriceInputs(prefix, productRows = products) {
@@ -499,6 +543,7 @@ export default function PorkPOSFrontend() {
     setAutoUpdateCustomerProfile(false);
     setSelectedCustomer(GENERAL_CUSTOMER_ID);
     setCustomerSearch("");
+    setCustomerCategoryFilter("all");
 
     if (shouldClearOrderLines) {
       clearOrderLines();
@@ -750,7 +795,7 @@ export default function PorkPOSFrontend() {
     setSelectedViewOrderId(null);
   }
 
-  async function updateSavedOrder(orderId) {
+  async function updateSavedOrder(orderId, committedItems) {
     const currentOrder = orders.find((order) => order.orderId === orderId);
     if (!currentOrder) return;
     if (!isOrderSynced(currentOrder)) {
@@ -763,8 +808,14 @@ export default function PorkPOSFrontend() {
     const addressInput = document.getElementById(`edit-delivery-address-${orderId}`);
     const noteInput = document.getElementById(`edit-order-note-${orderId}`);
 
-    const nextItems = (currentOrder.items || [])
+    const nextItems = (Array.isArray(committedItems) ? committedItems : currentOrder.items || [])
       .map((item) => {
+        if (Array.isArray(committedItems)) {
+          const amount = Number(item.amount || 0);
+          const price = Number(item.price || 0);
+          const weight = Math.round((Number(item.weight || 0) + Number.EPSILON) * 1_000) / 1_000;
+          return { ...item, amount, price, weight };
+        }
         const amountInput = document.getElementById(`edit-order-item-${orderId}-${item.productId}`);
         const cleanAmount = amountInput ? amountInput.value.replace(/[^0-9.]/g, "") : String(item.amount || 0);
         const amount = Number(cleanAmount || 0);
@@ -775,7 +826,9 @@ export default function PorkPOSFrontend() {
           weight: price > 0 ? amount / price : 0,
         };
       })
-      .filter((item) => item.amount > 0);
+      .filter((item) => Array.isArray(committedItems)
+        ? item.amount > 0 && item.price > 0 && item.weight > 0
+        : item.amount > 0);
 
     if (nextItems.length === 0) {
       setSyncStatus((current) => ({ ...current, error: "บิลต้องมีสินค้าอย่างน้อย 1 รายการ" }));
@@ -891,12 +944,33 @@ export default function PorkPOSFrontend() {
     replaceOrderLines(nextLines);
   }
 
-  function saveCustomerProfile() {
+  async function persistCustomerProfile(customer) {
+    if (!sheetsEnabled) return;
+    setSyncStatus((current) => ({ ...current, loading: true, error: "" }));
+    try {
+      await upsertSheetCustomer({
+        ...customer,
+        customPrices: serializeProfileCustomPrices(customer.customPrices, customer.savedProductIds),
+        savedProducts: serializeSavedProductIds(customer.savedProductIds),
+        savedCustomProducts: serializeSavedCustomProducts(customer.savedCustomProducts),
+        active: true,
+      });
+      markSynced();
+    } catch (error) {
+      markSyncError(error);
+      throw error;
+    }
+  }
+
+  async function saveCustomerProfile() {
+    if (profileSaving) return;
     const nameInput = document.getElementById("new-customer-name");
     const noteInput = document.getElementById("new-customer-note");
+    const categoryInput = document.getElementById("new-customer-category");
 
     const customerNameValue = nameInput ? nameInput.value.trim() : newCustomerName.trim();
     const customerNoteValue = noteInput ? noteInput.value.trim() : newCustomerNote.trim();
+    const customerCategoryValue = normalizeCustomerCategory(categoryInput?.value);
     const savedProductIds = profileEligibleOrderProducts.map((product) => product.id);
     const savedCustomProducts = profileEligibleOrderProducts
       .filter((product) => product.isCustomItem)
@@ -910,6 +984,12 @@ export default function PorkPOSFrontend() {
 
     if (!customerNameValue) {
       setProfileError("กรุณาตั้งชื่อ Profile");
+      return;
+    }
+
+    const categoryError = getCustomerCategoryValidationError(categoryInput?.value);
+    if (categoryError) {
+      setProfileError(categoryError);
       return;
     }
 
@@ -933,26 +1013,29 @@ export default function PorkPOSFrontend() {
       name: customerNameValue,
       address: "",
       note: customerNoteValue,
+      category: customerCategoryValue,
       customPrices,
       savedProductIds,
       savedCustomProducts,
     };
 
-    setCustomers((current) => [...current, newCustomer]);
-    setSelectedCustomer(newCustomer.id);
-    setAutoUpdateCustomerProfile(true);
-    resetCustomerProfileAutoSyncState();
-    setNewCustomerName("");
-    setNewCustomerNote("");
+    setProfileSaving(true);
     setProfileError("");
-    setShowAddCustomerModal(false);
-    runSheetSync(() => upsertSheetCustomer({
-      ...newCustomer,
-      customPrices: serializeProfileCustomPrices(customPrices, savedProductIds),
-      savedProducts: serializeSavedProductIds(savedProductIds),
-      savedCustomProducts: serializeSavedCustomProducts(savedCustomProducts),
-      active: true,
-    }));
+    try {
+      await persistCustomerProfile(newCustomer);
+      setCustomers((current) => [...current, newCustomer]);
+      setSelectedCustomer(newCustomer.id);
+      setCustomerCategoryFilter(getCustomerCategoryFilterValue(newCustomer.category));
+      setAutoUpdateCustomerProfile(true);
+      resetCustomerProfileAutoSyncState();
+      setNewCustomerName("");
+      setNewCustomerNote("");
+      setShowAddCustomerModal(false);
+    } catch (error) {
+      setProfileError(error?.message || "บันทึกโปรไฟล์ไม่สำเร็จ กรุณาลองใหม่");
+    } finally {
+      setProfileSaving(false);
+    }
   }
 
   function deleteRegularCustomer(customerId) {
@@ -979,13 +1062,23 @@ export default function PorkPOSFrontend() {
     }
   }
 
-  function updateRegularCustomer() {
+  async function updateRegularCustomer() {
+    if (profileSaving) return;
     const nameInput = document.getElementById("edit-customer-name");
     const noteInput = document.getElementById("edit-customer-note");
+    const categoryInput = document.getElementById("edit-customer-category");
 
     const nextName = nameInput ? nameInput.value.trim() : "";
     const nextNote = noteInput ? noteInput.value.trim() : "";
+    const nextCategory = normalizeCustomerCategory(categoryInput?.value);
     if (!nextName || !editingCustomerId) {
+      setProfileError("กรุณากรอกชื่อลูกค้า");
+      return;
+    }
+
+    const categoryError = getCustomerCategoryValidationError(categoryInput?.value);
+    if (categoryError) {
+      setProfileError(categoryError);
       return;
     }
 
@@ -1000,34 +1093,27 @@ export default function PorkPOSFrontend() {
           ...currentCustomer,
           name: nextName,
           note: nextNote,
+          category: nextCategory,
           customPrices: nextCustomPrices,
         }
       : null;
 
-    setCustomers((current) =>
-      current.map((customer) =>
-        customer.id === editingCustomerId
-          ? {
-              ...customer,
-              name: nextName,
-              note: nextNote,
-              customPrices: nextCustomPrices,
-            }
-          : customer
-      )
-    );
+    if (!nextCustomer) return;
 
-    setShowEditCustomerModal(false);
-    setEditingCustomerId(null);
-
-    if (nextCustomer) {
-      runSheetSync(() => upsertSheetCustomer({
-        ...nextCustomer,
-        customPrices: serializeProfileCustomPrices(nextCustomPrices, nextCustomer.savedProductIds),
-        savedProducts: serializeSavedProductIds(nextCustomer.savedProductIds),
-        savedCustomProducts: serializeSavedCustomProducts(nextCustomer.savedCustomProducts),
-        active: true,
-      }));
+    setProfileSaving(true);
+    setProfileError("");
+    try {
+      await persistCustomerProfile(nextCustomer);
+      setCustomers((current) =>
+        current.map((customer) => customer.id === editingCustomerId ? nextCustomer : customer)
+      );
+      setCustomerCategoryFilter(getCustomerCategoryFilterValue(nextCustomer.category));
+      setShowEditCustomerModal(false);
+      setEditingCustomerId(null);
+    } catch (error) {
+      setProfileError(error?.message || "บันทึกการแก้ไขไม่สำเร็จ กรุณาลองใหม่");
+    } finally {
+      setProfileSaving(false);
     }
   }
 
@@ -1099,18 +1185,19 @@ export default function PorkPOSFrontend() {
     }
   }
 
-  async function toggleCatalogProductActive(productId, active) {
+  async function deleteOtherCatalogProduct(productId) {
     setPriceCatalogError("");
     setSyncStatus((current) => ({ ...current, loading: true, error: "" }));
     try {
-      const result = await setSheetProductActive(productId, active);
-      const product = normalizeProducts([result.product], false)[0];
-      setPriceCatalogProducts((current) => current.map((item) => item.id === productId ? product : item));
-      setProducts((current) => active
-        ? uniqueById([...current.filter((item) => item.id !== productId), product])
-        : current.filter((item) => item.id !== productId));
+      await deleteSheetProduct(productId);
+      setPriceCatalogProducts((current) => current.filter((item) => item.id !== productId));
+      setProducts((current) => current.filter((item) => item.id !== productId));
+      setDraftPrices((current) => {
+        const next = { ...current };
+        delete next[productId];
+        return next;
+      });
       markSynced();
-      return product;
     } catch (error) {
       markSyncError(error);
       throw error;
@@ -1247,6 +1334,9 @@ export default function PorkPOSFrontend() {
           customers: filteredCustomers,
           selectedCustomerId: selectedCustomer,
           search: customerSearch,
+          categoryFilter: customerCategoryFilter,
+          categoryOptions: customerCategorySummary.categories,
+          unassignedCount: customerCategorySummary.unassignedCount,
           canSaveSelectedProfile: selectedCustomerCanSaveProfile,
           autoUpdateEnabled: autoUpdateCustomerProfile,
           syncMessage: customerProfileSyncMessage,
@@ -1254,7 +1344,13 @@ export default function PorkPOSFrontend() {
           saveableProductCount: profileEligibleOrderProducts.length,
           canDeleteCustomers,
           onSearchChange: setCustomerSearch,
+          onCategoryFilterChange: setCustomerCategoryFilter,
           onSelectCustomer: selectCustomerProfile,
+          onEditCustomer: (customerId) => {
+            setProfileError("");
+            setEditingCustomerId(customerId);
+            setShowEditCustomerModal(true);
+          },
           onDeleteCustomer: deleteRegularCustomer,
           onAutoUpdateChange: toggleAutoUpdateCustomerProfile,
           onOpenSaveProfile: () => {
@@ -1268,7 +1364,9 @@ export default function PorkPOSFrontend() {
           orderLineItems,
           defaultName: newCustomerName,
           defaultNote: newCustomerNote,
+          categorySuggestions: customerCategorySummary.categories.map((category) => category.label),
           error: profileError,
+          pending: profileSaving,
           onClose: () => {
             setShowAddCustomerModal(false);
             setNewCustomerName("");
@@ -1286,9 +1384,13 @@ export default function PorkPOSFrontend() {
               customers.find((item) => item.id === editingCustomerId)?.savedCustomProducts
             ),
           ],
+          categorySuggestions: customerCategorySummary.categories.map((category) => category.label),
+          error: profileError,
+          pending: profileSaving,
           onClose: () => {
             setShowEditCustomerModal(false);
             setEditingCustomerId(null);
+            setProfileError("");
           },
           onSave: updateRegularCustomer,
         }}
@@ -1412,6 +1514,9 @@ export default function PorkPOSFrontend() {
           filteredOrders,
           filter: orderFilter,
           onFilterChange: setOrderFilter,
+          categoryFilter: orderCategoryFilter,
+          categorySummary: orderCategorySummary,
+          onCategoryFilterChange: setOrderCategoryFilter,
           search: orderSearch,
           onSearchChange: setOrderSearch,
           selectedViewOrderId,
@@ -1463,7 +1568,7 @@ export default function PorkPOSFrontend() {
         catalogError={priceCatalogError}
         onRetryCatalog={() => loadPriceCatalog(true)}
         onCreateOtherProduct={createOtherCatalogProduct}
-        onSetProductActive={toggleCatalogProductActive}
+        onDeleteOtherProduct={deleteOtherCatalogProduct}
         renderProductImage={(product) => (
           <ProductImage
             type={product.imageKey}
@@ -1491,7 +1596,13 @@ export default function PorkPOSFrontend() {
           setSelectedOrderDate(dateKey);
           setPage("orders");
         }}
-        topCustomerData={topCustomerData}
+        customers={customers}
+        generalCustomerId={GENERAL_CUSTOMER_ID}
+        onOpenCustomerOrder={(order) => {
+          setSelectedOrderDate(getOrderDateKey(order));
+          setSelectedViewOrderId(order.orderId);
+          setPage("orders");
+        }}
         productSalesData={productSalesData}
         unpaidOrders={unpaidOrders}
         todayDeliveryChartData={todayDeliveryChartData}

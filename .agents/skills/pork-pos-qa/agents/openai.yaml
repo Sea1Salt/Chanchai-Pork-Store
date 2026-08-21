@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pork POS QA"
+  short_description: "Test Pork POS changes and report release blockers"
+  default_prompt: "Use $pork-pos-qa to test this Pork POS change independently."

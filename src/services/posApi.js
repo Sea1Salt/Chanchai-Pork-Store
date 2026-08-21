@@ -110,8 +110,8 @@ export async function createProduct({ name, price, category = "other" }) {
   return request("createProduct", { name, price, category });
 }
 
-export async function setProductActive(productId, active) {
-  return request("setProductActive", { productId, active });
+export async function deleteProduct(productId) {
+  return request("deleteProduct", { productId });
 }
 
 async function request(action, payload = {}) {

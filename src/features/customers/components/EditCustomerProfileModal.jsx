@@ -1,15 +1,19 @@
 import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { Save, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { buildDefaultCustomPrices } from "@/domain/pos";
+import CustomerCategoryField from "@/features/customers/components/CustomerCategoryField";
 
 export default function EditCustomerProfileModal({
   open,
   customer,
   products,
+  categorySuggestions,
+  error,
+  pending,
   onClose,
   onSave,
 }) {
@@ -31,7 +35,7 @@ export default function EditCustomerProfileModal({
 
   return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 px-4 py-4">
-      <Card className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-3xl border bg-white shadow-2xl">
+      <Card aria-busy={pending} className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-3xl border bg-white shadow-2xl">
         <CardContent className="p-6">
           <div className="mb-5 flex items-start justify-between gap-3">
             <div>
@@ -41,6 +45,7 @@ export default function EditCustomerProfileModal({
             <button
               type="button"
               onClick={onClose}
+              disabled={pending}
               className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F7F7F7] text-[#777]"
               aria-label="ปิด"
             >
@@ -56,8 +61,15 @@ export default function EditCustomerProfileModal({
                 defaultValue={customer.name}
                 placeholder="เช่น คุณแดง"
                 className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#96342F]"
+                disabled={pending}
               />
             </div>
+            <CustomerCategoryField
+              inputId="edit-customer-category"
+              defaultValue={customer.category || ""}
+              suggestions={categorySuggestions}
+              disabled={pending}
+            />
             <div>
               <label className="text-sm font-black uppercase" htmlFor="edit-customer-note">Note</label>
               <textarea
@@ -65,6 +77,7 @@ export default function EditCustomerProfileModal({
                 defaultValue={customer.note || ""}
                 placeholder="เช่น ส่งช่วงเย็น / ชอบหมูบด / หมายเหตุพิเศษ"
                 className="mt-2 min-h-[88px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#96342F]"
+                disabled={pending}
               />
             </div>
             <div>
@@ -80,6 +93,7 @@ export default function EditCustomerProfileModal({
                       defaultValue={editingPrices[product.id] || product.price}
                       inputMode="decimal"
                       className="mt-2 h-11 rounded-2xl border-[#DDD] bg-white font-black focus-visible:ring-[#96342F]"
+                      disabled={pending}
                     />
                     <p className="mt-1 text-[11px] font-bold text-[#999]">
                       ราคากลาง {product.price} บาท/กก.
@@ -88,14 +102,19 @@ export default function EditCustomerProfileModal({
                 ))}
               </div>
             </div>
+            {error && (
+              <p role="alert" className="rounded-xl bg-[#F8ECEB] px-3 py-2 text-sm font-bold text-[#B94A43]">
+                {error}
+              </p>
+            )}
           </div>
 
           <div className="mt-6 grid grid-cols-2 gap-3">
-            <Button variant="outline" onClick={onClose} className="h-12 rounded-2xl font-black">
+            <Button variant="outline" onClick={onClose} disabled={pending} className="h-12 rounded-2xl font-black">
               ยกเลิก
             </Button>
-            <Button onClick={onSave} className="h-12 rounded-2xl bg-[#96342F] font-black hover:bg-[#742622]">
-              บันทึกแก้ไข
+            <Button onClick={onSave} disabled={pending} className="h-12 rounded-2xl bg-[#96342F] font-black hover:bg-[#742622]">
+              <Save size={17} className="mr-2" />{pending ? "กำลังบันทึก..." : "บันทึกแก้ไข"}
             </Button>
           </div>
         </CardContent>

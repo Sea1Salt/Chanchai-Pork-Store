@@ -20,15 +20,32 @@ Do not run `setupDatabase` on an existing database because it clears the managed
 3. Paste and save the new `apps-script/Code.gs`.
 4. Run `migratePorkReceiptsSchema` to create only `PorkReceipts` and `PorkReceiptItems` after making a fresh backup.
 5. Run `migrateProductCategorySchema` once to add `Products.category` and backfill existing catalog rows without clearing product data.
-6. For a full schema alignment during planned maintenance, run `migrateDatabase` instead.
-7. Run `migrateSellerPins` once. This hashes the existing PINs and clears their plaintext values.
-8. Do not run `setPinPepper` after `migrateSellerPins`; rotating the pepper invalidates every PIN.
-9. Run `setAppToken` only when creating or rotating the application token.
+6. Follow the Customer category verification steps below, then run `migrateCustomerCategorySchema` once to append only `Customers.category`. Re-running it is safe and makes no further changes.
+7. For a full schema alignment during planned maintenance, run `migrateDatabase` instead.
+8. Run `migrateSellerPins` once. This hashes the existing PINs and clears their plaintext values.
+9. Do not run `setPinPepper` after `migrateSellerPins`; rotating the pepper invalidates every PIN.
+10. Run `setAppToken` only when creating or rotating the application token.
 
 If `backupDatabase` requests Google Drive permission, choose **Advanced**, continue to the
 project, and approve it while signed in as the spreadsheet owner.
 
 Do not continue if the backup cannot be confirmed.
+
+### Customer category verification
+
+`verifyCustomerCategorySchema()` is editor-only and read-only. It returns only the
+supported schema name, data-row count, and a SHA-256 fingerprint of the existing
+Customers columns 1-8; it does not return customer row contents.
+
+1. After confirming the backup, run `verifyCustomerCategorySchema()` and record its safe metadata.
+2. Continue only when `schema` is `legacy` or `migrated` and the row count matches the expected Customers data-row count.
+3. Run `migrateCustomerCategorySchema()`.
+4. Confirm `dataUnchanged` is `true`, `rowsBefore` exactly equals `rowsAfter`, and `fingerprintBefore` exactly equals `fingerprintAfter`.
+5. Run `verifyCustomerCategorySchema()` again. Confirm `schema` is `migrated` and its row count and fingerprint match the migration result.
+
+Stop without deploying if verification returns `SCHEMA_MISMATCH`, migration returns
+`MIGRATION_DATA_CHANGED`, a row count changes, or either fingerprint differs. Do not
+use `setupDatabase` or `migrateDatabase` to repair this condition.
 
 For a brand-new empty spreadsheet only, run `setupDatabase` before `setAppToken`.
 
@@ -97,6 +114,8 @@ The following functions are editor-only and are intentionally unavailable throug
 - `migrateSellerPins`
 - `migratePorkReceiptsSchema`
 - `migrateProductCategorySchema`
+- `migrateCustomerCategorySchema`
+- `verifyCustomerCategorySchema`
 - `setPinPepper`
 
 Temporary integration-test records must use IDs beginning with `TST-`. Run `cleanupTestData` from the editor if an interrupted test leaves temporary records.

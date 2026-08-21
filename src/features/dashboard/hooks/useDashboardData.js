@@ -38,17 +38,12 @@ export default function useDashboardData({ orders, products, sellers, range }) {
       const matching = orders.filter((order) => { const [year, month] = getOrderDateKey(order).split("-").map(Number); return year === date.getFullYear() && month === date.getMonth() + 1; });
       return { key: formatDateKey(date), label: date.toLocaleDateString("th-TH", { month: "short" }), total: matching.reduce((sum, order) => sum + Number(order.total || 0), 0), count: matching.length };
     });
-    const topCustomerData = Object.values(orders.reduce((summary, order) => {
-      const key = order.customerName || "-"; const current = summary[key] || { label: key, value: 0, count: 0, kg: 0 };
-      summary[key] = { ...current, value: current.value + Number(order.total || 0), count: current.count + 1, kg: current.kg + (order.items || []).reduce((sum, item) => sum + Number(item.weight || 0), 0) };
-      return summary;
-    }, {})).sort((a, b) => b.value - a.value).slice(0, 8);
     return {
       dashboard, sellerSalesData, paymentChartData, deliveryChartData, hourlySalesData,
       productSalesData, totalKg, averageBill, todayDeliveryChartData,
       unpaidOrders: orders.filter((order) => order.paymentStatus === "unpaid").slice(0, 8),
       pendingDeliveryOrders: todayOrders.filter((order) => order.deliveryStatus === "pending").slice(0, 6),
-      salesTrendData: buildDashboardTrendData(range, orders), salesHeatmapData, topCustomerData,
+      salesTrendData: buildDashboardTrendData(range, orders), salesHeatmapData,
     };
   }, [orders, products, sellers, range]);
 }

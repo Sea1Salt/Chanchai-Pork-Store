@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pork POS Apps Script"
+  short_description: "Maintain the Google Sheets Apps Script backend"
+  default_prompt: "Use $pork-pos-apps-script to change and validate the Pork POS Apps Script backend."

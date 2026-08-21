@@ -1,3 +1,5 @@
+import { parseNumericExpression } from "./numericExpression.js";
+
 export function buildDraftPrices(productRows = []) {
   return productRows.reduce((draft, product) => {
     draft[product.id] = String(product.price || 0);
@@ -100,6 +102,84 @@ export function normalizeProfileName(value) {
   return String(value || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("th-TH");
 }
 
+export const CUSTOMER_CATEGORY_MAX_LENGTH = 80;
+export const CUSTOMER_CATEGORY_ALL = "all";
+export const CUSTOMER_CATEGORY_UNASSIGNED = "unassigned";
+export const CUSTOMER_CATEGORY_UNASSIGNED_LABEL = "ยังไม่จัดหมวดหมู่";
+
+export function normalizeCustomerCategory(value) {
+  return String(value || "").trim().replace(/\s+/g, " ");
+}
+
+export function getCustomerCategoryKey(value) {
+  return normalizeCustomerCategory(value).toLocaleLowerCase("th-TH");
+}
+
+export function getCustomerCategoryFilterValue(value) {
+  const key = getCustomerCategoryKey(value);
+  return key ? `category:${key}` : CUSTOMER_CATEGORY_UNASSIGNED;
+}
+
+export function getCustomerCategoryValidationError(value) {
+  const category = normalizeCustomerCategory(value);
+  return category.length > CUSTOMER_CATEGORY_MAX_LENGTH
+    ? `หมวดหมู่ต้องไม่เกิน ${CUSTOMER_CATEGORY_MAX_LENGTH} ตัวอักษร`
+    : "";
+}
+
+export function dedupeCustomerCategories(values = []) {
+  const categoriesByKey = new Map();
+  values.forEach((value) => {
+    const category = normalizeCustomerCategory(value);
+    const key = getCustomerCategoryKey(category);
+    if (key && !categoriesByKey.has(key)) categoriesByKey.set(key, category);
+  });
+  return Array.from(categoriesByKey.values());
+}
+
+export function sortCustomerCategories(values = []) {
+  return [...values].sort((left, right) =>
+    String(left).localeCompare(String(right), "th-TH", { sensitivity: "base", numeric: true })
+  );
+}
+
+export function countCustomerCategories(customers = []) {
+  const countsByKey = new Map();
+  let unassignedCount = 0;
+
+  customers.forEach((customer) => {
+    if (!customer || customer.systemProfile) return;
+    const category = normalizeCustomerCategory(customer.category);
+    const key = getCustomerCategoryKey(category);
+    if (!key) {
+      unassignedCount += 1;
+      return;
+    }
+
+    const current = countsByKey.get(key);
+    countsByKey.set(key, {
+      key,
+      label: current?.label || category,
+      count: Number(current?.count || 0) + 1,
+    });
+  });
+
+  const categories = sortCustomerCategories(
+    Array.from(countsByKey.values()).map((item) => item.label)
+  ).map((label) => countsByKey.get(getCustomerCategoryKey(label)));
+
+  return { categories, unassignedCount };
+}
+
+export function customerMatchesCategoryFilter(customer, filterValue = CUSTOMER_CATEGORY_ALL) {
+  if (customer?.systemProfile) return true;
+  if (filterValue === CUSTOMER_CATEGORY_ALL) return true;
+  if (filterValue === CUSTOMER_CATEGORY_UNASSIGNED) {
+    return !getCustomerCategoryKey(customer?.category);
+  }
+  return filterValue === getCustomerCategoryFilterValue(customer?.category);
+}
+
 export function readSavedProductIds(customer = {}) {
   const savedProducts = parseSavedProductIds(customer.savedProducts || customer.savedProductIds);
   if (savedProducts.length > 0) return savedProducts;
@@ -110,13 +190,7 @@ export function readSavedProductIds(customer = {}) {
 }
 
 function parsePositiveExpression(value) {
-  const total = String(value || "")
-    .split("+")
-    .map((part) => Number(part.replace(/[^0-9.]/g, "")))
-    .filter((amount) => Number.isFinite(amount) && amount > 0)
-    .reduce((sum, amount) => sum + amount, 0);
-
-  return Math.round(total * 1_000_000) / 1_000_000;
+  return parseNumericExpression(value);
 }
 
 export function parseAmountExpression(value) {
@@ -138,14 +212,14 @@ export function formatInputNumber(value, maximumFractionDigits = 2) {
 
 export function getOrderLineDrivers(line = {}) {
   if (Array.isArray(line.drivers)) return line.drivers;
-  return parsePositiveNumber(line.price) > 0 ? ["price"] : [];
+  return parseNumericExpression(line.price) > 0 ? ["price"] : [];
 }
 
 export function calculateOrderLine(line = {}) {
   const drivers = getOrderLineDrivers(line);
-  let amount = parseAmountExpression(line.amount);
-  let weight = parseWeightExpression(line.weight);
-  let price = parsePositiveNumber(line.price);
+  let amount = parseNumericExpression(line.amount);
+  let weight = parseNumericExpression(line.weight);
+  let price = parseNumericExpression(line.price);
   let mode = "manual";
 
   if (drivers.includes("amount") && drivers.includes("price")) {
@@ -159,8 +233,17 @@ export function calculateOrderLine(line = {}) {
     price = amount > 0 && weight > 0 ? amount / weight : 0;
   }
 
+  weight = Math.round((weight + Number.EPSILON) * 1_000) / 1_000;
   return { amount, weight, price, mode, drivers };
 }
+
+export {
+  commitNumericExpression,
+  evaluateNumericExpression,
+  hasArithmeticOperator,
+  limitExpressionFractionDigits,
+  parseNumericExpression,
+} from "./numericExpression.js";
 
 export function uniqueById(rows = []) {
   const byId = new Map();
@@ -200,6 +283,7 @@ export function normalizeCustomers(rows = []) {
     name: String(customer.name || ""),
     address: String(customer.address || ""),
     note: String(customer.note || ""),
+    category: normalizeCustomerCategory(customer.category),
     customPrices: parseCustomPrices(customer.customPrices),
     savedProductIds: readSavedProductIds(customer),
     savedCustomProducts: parseSavedCustomProducts(customer.savedCustomProducts),

@@ -127,12 +127,13 @@ function logRequest(entry) {
 function mapUpstreamStatus(code) {
   if (code === "UNAUTHORIZED") return 502;
   if (code === "SERVER_NOT_CONFIGURED") return 503;
+  if (code === "SCHEMA_MIGRATION_REQUIRED") return 503;
   if (code === "INVALID_CREDENTIALS") return 401;
   if (code === "FORBIDDEN") return 403;
   if (code === "ORDER_CONFLICT") return 409;
   if (code === "ORDER_VERSION_REQUIRED") return 400;
   if (code === "SELLER_NAME_EXISTS") return 409;
-  if (code === "PRODUCT_NAME_EXISTS" || code === "PRODUCT_NAME_INACTIVE") return 409;
+  if (code === "PRODUCT_NAME_EXISTS") return 409;
   if (code === "ORDER_NOT_FOUND" || code === "PRODUCT_NOT_FOUND" || code === "SELLER_NOT_FOUND") return 404;
   if (code === "CANNOT_MODIFY_SELF" || code === "LAST_ADMIN_REQUIRED") return 400;
   if (String(code || "").startsWith("INVALID_") || code === "REQUIRED_FIELD" || code === "TEXT_TOO_LONG") {

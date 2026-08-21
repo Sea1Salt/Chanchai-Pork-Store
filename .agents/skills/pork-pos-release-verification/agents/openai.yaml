@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pork POS Release Verification"
+  short_description: "Validate preview and production POS deployments"
+  default_prompt: "Use $pork-pos-release-verification to validate this Pork POS deployment."

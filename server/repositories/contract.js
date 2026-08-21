@@ -23,7 +23,7 @@ export const POS_ACTION_ROLES = Object.freeze({
   deleteSeller: ["Admin"],
   getProducts: ["Manager", "Admin"],
   createProduct: ["Manager", "Admin"],
-  setProductActive: ["Manager", "Admin"],
+  deleteProduct: ["Manager", "Admin"],
   updateProductPrice: ["Manager", "Admin"],
   updateProductPrices: ["Manager", "Admin"],
 });

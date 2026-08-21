@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pork POS Security Review"
+  short_description: "Review authentication, authorization, and secrets"
+  default_prompt: "Use $pork-pos-security-review to review this Pork POS change for security risks."

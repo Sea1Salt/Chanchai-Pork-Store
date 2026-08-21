@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { calculateOrderLine, formatInputNumber } from "@/domain/pos";
+import CustomerCategoryField from "@/features/customers/components/CustomerCategoryField";
 
 export default function SaveCustomerProfileModal({
   open,
@@ -12,7 +13,9 @@ export default function SaveCustomerProfileModal({
   orderLineItems,
   defaultName,
   defaultNote,
+  categorySuggestions,
   error,
+  pending,
   onClose,
   onSave,
 }) {
@@ -29,7 +32,7 @@ export default function SaveCustomerProfileModal({
 
   return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 px-4 py-4">
-      <Card className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-3xl border bg-white shadow-2xl">
+      <Card aria-busy={pending} className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-3xl border bg-white shadow-2xl">
         <CardContent className="p-6">
           <div className="mb-5 flex items-start justify-between gap-3">
             <div>
@@ -41,6 +44,7 @@ export default function SaveCustomerProfileModal({
             <button
               type="button"
               onClick={onClose}
+              disabled={pending}
               className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F7F7F7] text-[#777]"
               aria-label="ปิด"
             >
@@ -58,8 +62,14 @@ export default function SaveCustomerProfileModal({
                 defaultValue={defaultName}
                 placeholder="เช่น ร้านป้าอร"
                 className="mt-2 h-12 rounded-2xl border-[#DDD] focus-visible:ring-[#96342F]"
+                disabled={pending}
               />
             </div>
+            <CustomerCategoryField
+              inputId="new-customer-category"
+              suggestions={categorySuggestions}
+              disabled={pending}
+            />
             <div>
               <label className="text-sm font-black uppercase" htmlFor="new-customer-note">Note</label>
               <textarea
@@ -67,6 +77,7 @@ export default function SaveCustomerProfileModal({
                 defaultValue={defaultNote}
                 placeholder="เช่น ส่งช่วงเย็น / ชอบหมูบด / หมายเหตุพิเศษ"
                 className="mt-2 min-h-[88px] w-full rounded-2xl border border-[#DDD] p-4 outline-none focus:ring-2 focus:ring-[#96342F]"
+                disabled={pending}
               />
             </div>
             <div>
@@ -101,18 +112,18 @@ export default function SaveCustomerProfileModal({
               </div>
             </div>
             {error && (
-              <p className="rounded-xl bg-[#F8ECEB] px-3 py-2 text-sm font-bold text-[#B94A43]">
+              <p role="alert" className="rounded-xl bg-[#F8ECEB] px-3 py-2 text-sm font-bold text-[#B94A43]">
                 {error}
               </p>
             )}
           </div>
 
           <div className="mt-6 grid grid-cols-2 gap-3">
-            <Button variant="outline" onClick={onClose} className="h-12 rounded-2xl font-black">
+            <Button variant="outline" onClick={onClose} disabled={pending} className="h-12 rounded-2xl font-black">
               ยกเลิก
             </Button>
-            <Button onClick={onSave} className="h-12 rounded-2xl bg-[#96342F] font-black hover:bg-[#742622]">
-              <Save size={17} className="mr-2" />บันทึก Profile
+            <Button onClick={onSave} disabled={pending} className="h-12 rounded-2xl bg-[#96342F] font-black hover:bg-[#742622]">
+              <Save size={17} className="mr-2" />{pending ? "กำลังบันทึก..." : "บันทึก Profile"}
             </Button>
           </div>
         </CardContent>

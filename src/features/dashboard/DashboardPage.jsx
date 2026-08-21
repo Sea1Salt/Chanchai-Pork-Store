@@ -10,6 +10,7 @@ import {
 import { AppShell, CardBlock, DashCard, PageTitle, SegmentedControl } from "@/components/pos/common";
 import { BarChart, DonutChart, HorizontalStatusChart, MiniLineChart } from "@/components/pos/charts";
 import { formatThaiDate, getOrderDateKey } from "@/domain/pos";
+import CustomerBillMonitor from "@/features/dashboard/components/CustomerBillMonitor";
 
 function MonthlySalesGrid({ data, onSelectMonth }) {
   const maxValue = Math.max(...data.map((item) => item.total), 1);
@@ -35,51 +36,19 @@ function MonthlySalesGrid({ data, onSelectMonth }) {
           <button
             key={item.key}
             onClick={() => onSelectMonth(item.key)}
-            className="flex min-h-[64px] min-w-0 flex-col items-start justify-between rounded-md p-1.5 text-left transition hover:-translate-y-0.5 hover:shadow-md sm:min-h-[82px] sm:rounded-lg sm:p-2 lg:min-h-[96px] lg:rounded-xl lg:p-3"
+            className="flex min-h-[64px] min-w-0 flex-col items-start justify-between rounded-md p-1.5 text-left transition hover:-translate-y-0.5 hover:shadow-md sm:min-h-[82px] sm:rounded-lg sm:p-2 lg:min-h-[96px] lg:rounded-xl lg:p-2.5"
             style={{ background, color }}
             title={`${item.label}: ฿${item.total.toLocaleString()} / ${item.count} บิล`}
           >
             <span className="text-[8px] font-black uppercase tracking-[0.06em] opacity-80 sm:text-[10px] sm:tracking-[0.08em] lg:text-xs">{item.label}</span>
-            <span>
-              <b className="block text-xs leading-none sm:text-base lg:text-xl">฿{item.total.toLocaleString()}</b>
+            <span className="min-w-0 max-w-full">
+              <b className="block max-w-full whitespace-nowrap text-[11px] font-black leading-none tracking-[-0.03em] tabular-nums sm:text-xs lg:text-[13px]">฿{item.total.toLocaleString()}</b>
               <span className="mt-0.5 flex min-h-2.5 items-center gap-0.5 text-[7px] font-black sm:mt-1 sm:min-h-3 sm:gap-1 sm:text-[9px] lg:min-h-4 lg:text-[11px]">
                 {item.count > 0 && <span className="h-1.5 w-1.5 rounded-full bg-current lg:h-2 lg:w-2" />}
                 {item.count > 0 ? `${item.count} บิล` : "ยังไม่มีบิล"}
               </span>
             </span>
           </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function RankingList({ data, valuePrefix = "", valueSuffix = "", emptyText = "ยังไม่มีข้อมูล" }) {
-  const maxValue = Math.max(...data.map((item) => item.value), 1);
-  if (data.length === 0) {
-    return <p className="rounded-lg border border-dashed p-2.5 text-center text-[10px] text-[#777] sm:rounded-xl sm:p-4 sm:text-xs lg:rounded-2xl lg:p-6 lg:text-sm">{emptyText}</p>;
-  }
-
-  return (
-    <div className="space-y-2 lg:space-y-3">
-      {data.map((item, index) => {
-        const width = Math.max(8, (item.value / maxValue) * 100);
-        return (
-          <div key={item.label} className="rounded-lg border border-[#ECECEC] p-2 sm:rounded-xl sm:p-3 lg:rounded-2xl lg:p-4">
-            <div className="mb-1.5 flex items-start justify-between gap-1.5 sm:mb-2 sm:gap-2 lg:mb-3 lg:gap-3">
-              <div className="flex items-start gap-2 lg:gap-3">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#F8ECEB] text-[10px] font-black text-[#96342F] sm:h-6 sm:w-6 sm:text-xs lg:h-8 lg:w-8 lg:text-sm">{index + 1}</span>
-                <div>
-                  <b className="text-[10px] sm:text-xs lg:text-base">{item.label}</b>
-                  <p className="text-[8px] text-[#777] sm:text-[10px] lg:text-xs">{item.count} บิล · {item.kg.toFixed(3)} กก.</p>
-                </div>
-              </div>
-              <b className="text-[10px] text-[#96342F] sm:text-xs lg:text-base">{valuePrefix}{item.value.toLocaleString()}{valueSuffix}</b>
-            </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-[#F3F3F3] sm:h-2 lg:h-3">
-              <div className="h-full rounded-full bg-[#96342F]" style={{ width: `${width}%` }} />
-            </div>
-          </div>
         );
       })}
     </div>
@@ -128,7 +97,9 @@ export default function DashboardPage({
   salesTrendData,
   salesHeatmapData,
   onSelectOrderDate,
-  topCustomerData,
+  customers,
+  generalCustomerId,
+  onOpenCustomerOrder,
   productSalesData,
   unpaidOrders,
   todayDeliveryChartData,
@@ -182,9 +153,13 @@ export default function DashboardPage({
       </div>
 
       <div className="mt-3 grid gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[1fr_1fr]">
-        <CardBlock compact title="Top ลูกค้า">
-          <RankingList data={topCustomerData} valuePrefix="฿" emptyText="ยังไม่มีข้อมูลลูกค้า" />
-        </CardBlock>
+        <CustomerBillMonitor
+          customers={customers}
+          orders={orders}
+          generalCustomerId={generalCustomerId}
+          renderStatusBadge={renderStatusBadge}
+          onOpenOrder={onOpenCustomerOrder}
+        />
         <CardBlock compact title="Top สินค้าขายดี">
           <BarChart data={productSalesData.slice(0, 8)} valuePrefix="฿" color="#742622" subLabel="ครั้ง" showKg />
         </CardBlock>
@@ -220,11 +195,6 @@ export default function DashboardPage({
         </CardBlock>
       </div>
 
-      <div className="mt-3 lg:mt-6">
-        <CardBlock compact title="บิลล่าสุด">
-          {compactOrders(orders.slice(0, 6), "ยังไม่มีบิลล่าสุด")}
-        </CardBlock>
-      </div>
     </AppShell>
   );
 }

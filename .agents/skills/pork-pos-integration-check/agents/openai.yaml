@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pork POS Integration Check"
+  short_description: "Verify React, API, Apps Script, and Sheets"
+  default_prompt: "Use $pork-pos-integration-check to verify this Pork POS flow end to end."

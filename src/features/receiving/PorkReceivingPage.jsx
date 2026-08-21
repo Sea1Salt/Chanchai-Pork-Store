@@ -8,9 +8,10 @@ import { Input } from "@/components/ui/input";
 import { AppShell, PageTitle, SegmentedControl } from "@/components/pos/common";
 import {
   buildCalendarDays, calculateOrderLine, formatInputNumber, formatThaiDate, formatThaiMonth,
-  getOrderLineDrivers, shiftMonth,
+  getOrderLineDrivers, hasArithmeticOperator, shiftMonth,
 } from "@/domain/pos";
 import { getReceiptDateKey, limitReceiptWeightInput } from "@/features/receiving/receivingDomain";
+import NumericExpressionInput from "@/features/sales/components/NumericExpressionInput";
 
 function CompactPicker({ open, categories, products, selectedIds, customProducts, onAdd, onAddCustom, onClose }) {
   const [category, setCategory] = useState("primary");
@@ -68,8 +69,8 @@ function CompactPicker({ open, categories, products, selectedIds, customProducts
   );
 }
 
-function CompactLineInput({ label, value, derived, footer, onChange }) {
-  return <label className="min-w-0 text-[9px] font-bold text-[#666] sm:text-[10px]">{label}<Input value={value} onChange={(event) => onChange(event.target.value)} onFocus={(event) => { if (derived) event.currentTarget.select(); }} inputMode="text" placeholder="0" className={`mt-0.5 h-7 rounded-md px-1.5 text-[10px] font-black sm:mt-1 sm:h-8 sm:rounded-lg sm:px-2 sm:text-xs ${derived ? "bg-[#F3F3F3]" : "bg-white"}`} /><span className={`mt-0.5 block min-h-2.5 truncate text-[7px] font-bold sm:min-h-3 sm:text-[8px] ${derived ? "text-[#96342F]" : "text-[#888]"}`}>{footer}</span></label>;
+function CompactLineInput({ label, value, derived, footer, onChange, maximumFractionDigits = 6, limitFractionDigitsWhileTyping = false }) {
+  return <NumericExpressionInput label={label} value={value} derived={derived} footer={footer} onChange={onChange} maximumFractionDigits={maximumFractionDigits} limitFractionDigitsWhileTyping={limitFractionDigitsWhileTyping} labelClassName="text-[9px] font-bold text-[#666] sm:text-[10px]" inputClassName="mt-0.5 h-7 rounded-md px-1.5 text-[10px] font-black sm:mt-1 sm:h-8 sm:rounded-lg sm:px-2 sm:text-xs" footerClassName="mt-0.5 block min-h-2.5 truncate text-[7px] font-bold sm:min-h-3 sm:text-[8px]" />;
 }
 
 function CompactLineCard({ product, line, onUpdate, onRemove, onClear }) {
@@ -81,9 +82,9 @@ function CompactLineCard({ product, line, onUpdate, onRemove, onClear }) {
   return <div className="rounded-lg border bg-white p-2 shadow-sm sm:rounded-xl sm:p-2.5">
     <div className="mb-1.5 flex items-center gap-1.5 sm:mb-2 sm:gap-2"><div className="min-w-0 flex-1"><div className="flex items-center gap-1"><p className="truncate text-xs font-black sm:text-sm">{product.name}</p>{product.isCustomItem && <span className="rounded-full bg-[#F8ECEB] px-1 py-px text-[7px] font-black text-[#96342F] sm:px-1.5 sm:py-0.5 sm:text-[8px]">อื่นๆ</span>}</div><p className="text-[8px] font-bold leading-tight text-[#777] sm:text-[9px]">ต้นทุนรับเข้า · คำนวณแบบกิโลกรัม</p></div><button onClick={onRemove} className="flex h-6 w-6 items-center justify-center rounded-md bg-[#F8ECEB] text-[#96342F] sm:h-7 sm:w-7 sm:rounded-full" aria-label={`ลบ ${product.name}`}><Trash2 size={12} className="sm:h-3.5 sm:w-3.5" /></button></div>
     <div className="grid grid-cols-3 gap-1 sm:gap-1.5">
-      <CompactLineInput label="ราคารวม" value={amountDerived && calculated.amount > 0 ? formatInputNumber(calculated.amount, 2) : amountDerived ? "" : line.amount} derived={amountDerived} footer={amountDerived ? "คำนวณอัตโนมัติ" : String(line.amount || "").includes("+") ? `รวม ${formatInputNumber(calculated.amount, 2)}` : ""} onChange={(value) => onUpdate("amount", value)} />
-      <CompactLineInput label="ต้นทุน/กก." value={priceDerived && calculated.price > 0 ? formatInputNumber(calculated.price, 2) : priceDerived ? "" : line.price} derived={priceDerived} footer={priceDerived ? "คำนวณอัตโนมัติ" : ""} onChange={(value) => onUpdate("price", value)} />
-      <CompactLineInput label="น้ำหนัก (กก.)" value={weightDerived && calculated.weight > 0 ? calculated.weight.toFixed(3) : weightDerived ? "" : limitReceiptWeightInput(line.weight)} derived={weightDerived} footer={weightDerived ? "คำนวณอัตโนมัติ" : String(line.weight || "").includes("+") ? `รวม ${calculated.weight.toFixed(3)}` : ""} onChange={(value) => onUpdate("weight", limitReceiptWeightInput(value))} />
+      <CompactLineInput label="ราคารวม" value={amountDerived && calculated.amount > 0 ? formatInputNumber(calculated.amount, 2) : amountDerived ? "" : line.amount} derived={amountDerived} footer={amountDerived ? "คำนวณอัตโนมัติ" : hasArithmeticOperator(line.amount) ? `รวม ${formatInputNumber(calculated.amount, 2)}` : ""} onChange={(value) => onUpdate("amount", value)} />
+      <CompactLineInput label="ต้นทุน/กก." value={priceDerived && calculated.price > 0 ? formatInputNumber(calculated.price, 2) : priceDerived ? "" : line.price} derived={priceDerived} footer={priceDerived ? "คำนวณอัตโนมัติ" : hasArithmeticOperator(line.price) ? `รวม ${formatInputNumber(calculated.price, 2)}` : ""} onChange={(value) => onUpdate("price", value)} />
+      <CompactLineInput label="น้ำหนัก (กก.)" value={weightDerived && calculated.weight > 0 ? calculated.weight.toFixed(3) : weightDerived ? "" : limitReceiptWeightInput(line.weight)} derived={weightDerived} footer={weightDerived ? "คำนวณอัตโนมัติ" : hasArithmeticOperator(line.weight) ? `รวม ${calculated.weight.toFixed(3)}` : ""} maximumFractionDigits={3} limitFractionDigitsWhileTyping onChange={(value) => onUpdate("weight", limitReceiptWeightInput(value))} />
     </div>
     <div className="mt-1 flex items-center justify-between rounded-md bg-[#F8ECEB] px-2 py-1 sm:mt-1.5 sm:rounded-lg sm:px-2.5 sm:py-1.5"><span className="text-[9px] font-bold text-[#777] sm:text-[10px]">ยอดรายการ</span><b className="text-xs text-[#96342F] sm:text-sm">฿{formatInputNumber(calculated.amount, 2)} <span className="ml-0.5 text-[8px] text-[#777] sm:ml-1 sm:text-[10px]">{calculated.weight.toFixed(3)} กก.</span></b></div>
     <button onClick={onClear} className="mt-0.5 text-[8px] font-bold text-[#777] underline sm:mt-1 sm:text-[9px]">ล้างค่า</button>

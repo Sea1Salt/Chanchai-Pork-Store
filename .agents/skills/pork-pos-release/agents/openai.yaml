@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pork POS Release"
+  short_description: "Prepare and execute safe Pork POS releases"
+  default_prompt: "Use $pork-pos-release to prepare this Pork POS release safely."

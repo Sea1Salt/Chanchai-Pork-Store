@@ -1,0 +1,9 @@
+{
+  "roles": ["Seller", "Manager", "Admin"],
+  "order": ["Seller", "Manager", "Admin"],
+  "notes": {
+    "Seller": "Standard selling and order operations.",
+    "Manager": "Seller operations plus receiving, customer deletion, and product management.",
+    "Admin": "All Manager operations plus seller administration."
+  }
+}

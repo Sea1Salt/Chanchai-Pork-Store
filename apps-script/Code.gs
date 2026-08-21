@@ -7,6 +7,7 @@ const MAX_ACTION_LENGTH = 64;
 const LOGIN_SELLERS_CACHE_KEY = "login-sellers-v1";
 const LOGIN_SELLERS_CACHE_SECONDS = 300;
 const RETIRED_PRODUCT_IDS = ["P007"];
+const PRODUCT_SEQUENCE_PROPERTY = "PORK_POS_PRODUCT_SEQUENCE";
 let REQUEST_CONTEXT = null;
 
 const API_ACTIONS = {
@@ -30,7 +31,7 @@ const API_ACTIONS = {
   deleteSeller: true,
   getProducts: true,
   createProduct: true,
-  setProductActive: true,
+  deleteProduct: true,
   updateProductPrice: true,
   updateProductPrices: true,
 };
@@ -45,7 +46,7 @@ const READ_ONLY_ACTIONS = {
 
 const SHEETS = {
   Sellers: ["id", "name", "role", "todayOrders", "pin", "pinHash", "pinSalt", "active"],
-  Customers: ["id", "name", "address", "note", "active", "customPrices", "savedProducts", "savedCustomProducts"],
+  Customers: ["id", "name", "address", "note", "active", "customPrices", "savedProducts", "savedCustomProducts", "category"],
   Products: ["id", "name", "price", "imageKey", "category", "active"],
   Orders: [
     "orderId",
@@ -213,6 +214,114 @@ function migrateCustomerCustomProductsSchema() {
     );
     throw error;
   }
+}
+
+function migrateCustomerCategorySchema() {
+  try {
+    const result = withScriptLock_(() => {
+      const sheet = getSheet_("Customers");
+      return migrateCustomerCategorySchemaOnSheet_(sheet);
+    });
+    console.log(JSON.stringify({ action: "migrateCustomerCategorySchema", ...result }));
+    audit_("migrateCustomerCategorySchema", true, "Customers", "", result.changed ? "SCHEMA_MIGRATED" : "OK");
+    return { ok: true, migration: result };
+  } catch (error) {
+    audit_("migrateCustomerCategorySchema", false, "Customers", "", error.code || "MIGRATION_FAILED");
+    throw error;
+  }
+}
+
+function verifyCustomerCategorySchema() {
+  const verification = withScriptLock_(() => {
+    const sheet = getSheet_("Customers");
+    return verifyCustomerCategorySchemaOnSheet_(sheet);
+  });
+  console.log(JSON.stringify({ action: "verifyCustomerCategorySchema", ...verification }));
+  return { ok: true, verification };
+}
+
+function migrateCustomerCategorySchemaOnSheet_(sheet) {
+  const expectedHeaders = SHEETS.Customers;
+  const before = verifyCustomerCategorySchemaOnSheet_(sheet);
+  if (before.schema === "migrated") {
+    return {
+      sheet: "Customers",
+      rows: before.rows,
+      rowsBefore: before.rows,
+      rowsAfter: before.rows,
+      changed: false,
+      schemaBefore: before.schema,
+      schemaAfter: before.schema,
+      fingerprintBefore: before.fingerprint,
+      fingerprintAfter: before.fingerprint,
+      dataUnchanged: true,
+    };
+  }
+
+  sheet.getRange(1, expectedHeaders.length).setValue("category");
+  invalidateSheetCache_("Customers");
+  const after = verifyCustomerCategorySchemaOnSheet_(sheet);
+  const dataUnchanged = before.rows === after.rows && before.fingerprint === after.fingerprint;
+  if (!dataUnchanged) {
+    throw apiError_("MIGRATION_DATA_CHANGED", "Customers data changed while adding the category schema.");
+  }
+
+  return {
+    sheet: "Customers",
+    rows: after.rows,
+    rowsBefore: before.rows,
+    rowsAfter: after.rows,
+    changed: true,
+    schemaBefore: before.schema,
+    schemaAfter: after.schema,
+    fingerprintBefore: before.fingerprint,
+    fingerprintAfter: after.fingerprint,
+    dataUnchanged,
+  };
+}
+
+function verifyCustomerCategorySchemaOnSheet_(sheet) {
+  const expectedHeaders = SHEETS.Customers;
+  const legacyHeaders = expectedHeaders.slice(0, -1);
+  const lastRow = sheet.getLastRow();
+  if (lastRow === 0) {
+    throw apiError_("SCHEMA_MISMATCH", "Customers sheet must contain the supported legacy header row.");
+  }
+
+  const currentHeaders = readNormalizedHeaders_(sheet, Math.max(sheet.getLastColumn(), expectedHeaders.length));
+  const schema = headersExactlyMatch_(currentHeaders, expectedHeaders)
+    ? "migrated"
+    : (headersExactlyMatch_(currentHeaders, legacyHeaders) ? "legacy" : "");
+  if (!schema) {
+    throw apiError_("SCHEMA_MISMATCH", "Customers headers do not match a supported schema.");
+  }
+
+  const rows = Math.max(lastRow - 1, 0);
+  return {
+    sheet: "Customers",
+    schema,
+    rows,
+    fingerprintAlgorithm: "SHA-256",
+    fingerprint: fingerprintCustomerLegacyData_(sheet, rows, legacyHeaders.length),
+  };
+}
+
+function fingerprintCustomerLegacyData_(sheet, rowCount, columnCount) {
+  const values = rowCount > 0
+    ? sheet.getRange(2, 1, rowCount, columnCount).getValues()
+    : [];
+  const canonicalValues = values.map((row) => row.map((value) => {
+    if (value instanceof Date) return { type: "date", value: value.toISOString() };
+    if (typeof value === "number") return { type: "number", value: String(value) };
+    if (typeof value === "boolean") return { type: "boolean", value: value ? "true" : "false" };
+    return { type: "string", value: String(value ?? "") };
+  }));
+  const digest = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    JSON.stringify(canonicalValues),
+    Utilities.Charset.UTF_8
+  );
+  return digest.map((byte) => (byte < 0 ? byte + 256 : byte).toString(16).padStart(2, "0")).join("");
 }
 
 function migratePorkReceiptsSchema() {
@@ -471,11 +580,13 @@ function handleRequest_(event) {
   let authorized = false;
   let actorId = "";
   let targetEntityId = "";
+  let targetEntityType = "";
   const startedAt = Date.now();
   try {
     const payload = parsePayload_(event);
     actorId = String(payload.actor && payload.actor.sellerId || "");
-    targetEntityId = String(payload.orderId || payload.receiptId || "");
+    targetEntityId = String(payload.orderId || payload.receiptId || payload.productId || "");
+    targetEntityType = payload.productId ? "product" : (payload.receiptId ? "porkReceipt" : (payload.orderId ? "order" : ""));
     assertAuthorized_(payload, event);
     authorized = true;
     action = normalizeAction_(payload.action || (event.parameter && event.parameter.action));
@@ -486,7 +597,7 @@ function handleRequest_(event) {
     return json_({ ...result, durationMs: Date.now() - startedAt });
   } catch (error) {
     if (authorized && action && API_ACTIONS[action] && !READ_ONLY_ACTIONS[action]) {
-      audit_(action, false, targetEntityId ? (String(targetEntityId).indexOf("RCV-") === 0 ? "porkReceipt" : "order") : "", targetEntityId, error.code || "ERROR", actorId);
+      audit_(action, false, targetEntityType, targetEntityId, error.code || "ERROR", actorId);
     }
     const code = error.code || "ERROR";
     return json_({
@@ -512,7 +623,7 @@ function dispatchAction_(action, payload) {
   if (action === "createPorkReceipt") return createPorkReceipt_(payload);
   if (action === "updatePorkReceipt") return updatePorkReceipt_(payload);
   if (action === "deletePorkReceipt") return deletePorkReceipt_(payload);
-  if (action === "upsertCustomer") return mutateRow_("Customers", "id", validateCustomer_(payload.customer));
+  if (action === "upsertCustomer") return upsertCustomer_(payload);
   if (action === "createSeller") return createSeller_(payload);
   if (action === "updateSeller") return updateSeller_(payload);
   if (action === "setSellerActive") return setSellerActive_(payload);
@@ -522,7 +633,7 @@ function dispatchAction_(action, payload) {
   }
   if (action === "getProducts") return getProducts_(payload);
   if (action === "createProduct") return createProduct_(payload);
-  if (action === "setProductActive") return setProductActive_(payload);
+  if (action === "deleteProduct") return deleteProduct_(payload);
   if (action === "updateProductPrice") return updateProductPrice_(payload);
   if (action === "updateProductPrices") return updateProductPrices_(payload);
   throw apiError_("UNKNOWN_ACTION", "Unknown action.");
@@ -610,12 +721,21 @@ function toPublicSeller_(seller) {
   };
 }
 
+function toPublicCustomer_(customer) {
+  return {
+    ...customer,
+    category: String(customer && customer.category || ""),
+  };
+}
+
 function getInitialData_(spreadsheet, sellerRows) {
   const database = spreadsheet || getSpreadsheet_();
   const sellers = (sellerRows || readObjectsFromSpreadsheet_(database, "Sellers"))
     .filter((row) => isActive_(row))
     .map(toPublicSeller_);
-  const customers = readObjectsFromSpreadsheet_(database, "Customers").filter((row) => isActive_(row));
+  const customers = readObjectsFromSpreadsheet_(database, "Customers")
+    .filter((row) => isActive_(row))
+    .map(toPublicCustomer_);
   const products = readObjectsFromSpreadsheet_(database, "Products")
     .filter((row) => isActive_(row) && !isRetiredProductId_(row.id));
   const orderItems = readObjectsFromSpreadsheet_(database, "OrderItems");
@@ -1164,7 +1284,7 @@ function createProduct_(payload) {
     const normalizedName = normalizeProductName_(name);
     const duplicate = products.find((product) => normalizeProductName_(product.name) === normalizedName);
     if (duplicate) {
-      throw apiError_(isActive_(duplicate) ? "PRODUCT_NAME_EXISTS" : "PRODUCT_NAME_INACTIVE", "Product name already exists.");
+      throw apiError_("PRODUCT_NAME_EXISTS", "Product name already exists.");
     }
 
     const product = {
@@ -1180,7 +1300,7 @@ function createProduct_(payload) {
   });
 }
 
-function setProductActive_(payload) {
+function deleteProduct_(payload) {
   return withScriptLock_(() => {
     assertCatalogActor_(payload && payload.actor);
     const productId = validateId_(payload && payload.productId, "productId");
@@ -1188,12 +1308,11 @@ function setProductActive_(payload) {
     const product = products.find((item) => String(item.id) === productId);
     if (!product || isRetiredProductId_(productId)) throw apiError_("PRODUCT_NOT_FOUND", "Product not found.");
     if (String(product.category || inferProductCategory_(productId)) !== "other") {
-      throw apiError_("FORBIDDEN", "Only products in the other category can be activated or deactivated.");
+      throw apiError_("FORBIDDEN", "Only products in the other category can be deleted.");
     }
-    const active = payload.active === true || String(payload.active).toLowerCase() === "true";
-    const nextProduct = { ...product, category: "other", active };
-    upsertRow_("Products", "id", nextProduct);
-    return { ok: true, entityType: "product", id: productId, productId, product: nextProduct };
+    preserveProductSequence_(products);
+    deleteRow_("Products", "id", productId);
+    return { ok: true, entityType: "product", id: productId, productId, deleted: true };
   });
 }
 
@@ -1207,11 +1326,27 @@ function normalizeProductName_(value) {
 }
 
 function generateProductId_(products) {
-  const max = (products || []).reduce((highest, product) => {
+  const rowMaximum = (products || []).reduce((highest, product) => {
     const match = /^P(\d+)$/.exec(String(product.id || "").trim());
     return match ? Math.max(highest, Number(match[1])) : highest;
   }, 0);
-  return `P${String(max + 1).padStart(3, "0")}`;
+  const properties = PropertiesService.getScriptProperties();
+  const storedValue = Number(properties.getProperty(PRODUCT_SEQUENCE_PROPERTY) || 0);
+  const storedMaximum = Number.isFinite(storedValue) ? storedValue : 0;
+  const next = Math.max(rowMaximum, storedMaximum) + 1;
+  properties.setProperty(PRODUCT_SEQUENCE_PROPERTY, String(next));
+  return `P${String(next).padStart(3, "0")}`;
+}
+
+function preserveProductSequence_(products) {
+  const maximum = (products || []).reduce((highest, product) => {
+    const match = /^P(\d+)$/.exec(String(product.id || "").trim());
+    return match ? Math.max(highest, Number(match[1])) : highest;
+  }, 0);
+  const properties = PropertiesService.getScriptProperties();
+  const storedValue = Number(properties.getProperty(PRODUCT_SEQUENCE_PROPERTY) || 0);
+  const storedMaximum = Number.isFinite(storedValue) ? storedValue : 0;
+  if (maximum > storedMaximum) properties.setProperty(PRODUCT_SEQUENCE_PROPERTY, String(maximum));
 }
 
 function inferProductCategory_(productId) {
@@ -1432,6 +1567,31 @@ function mutateDelete_(sheetName, keyName, id) {
   return withScriptLock_(() => ({ ...deleteRow_(sheetName, keyName, validateId_(id, keyName)), entityType: sheetName }));
 }
 
+function upsertCustomer_(payload) {
+  const customerInput = payload && payload.customer;
+  const categoryWasProvided = Boolean(
+    customerInput && Object.prototype.hasOwnProperty.call(customerInput, "category")
+  );
+  const customer = validateCustomer_(customerInput);
+
+  return withScriptLock_(() => {
+    const sheet = getSheet_("Customers");
+    ensureSheetHeaders_("Customers", sheet);
+    const existing = readObjects_("Customers")
+      .find((row) => String(row.id || "") === String(customer.id));
+    const nextCustomer = { ...customer };
+
+    if (!categoryWasProvided) {
+      nextCustomer.category = existing ? sanitizeCustomerCategory_(existing.category) : "";
+    }
+
+    return {
+      ...upsertRow_("Customers", "id", nextCustomer, sheet),
+      entityType: "Customers",
+    };
+  });
+}
+
 function generateOrderId_(dateValue) {
   const sheet = getSheet_("Orders");
   ensureSheetHeaders_("Orders", sheet);
@@ -1496,7 +1656,7 @@ function validateOrder_(order, requireId) {
 
 function validateCustomer_(customer) {
   if (!customer) throw apiError_("INVALID_CUSTOMER", "Customer is required.");
-  return {
+  const result = {
     ...customer,
     id: validateId_(customer.id, "customer.id"),
     name: sanitizeRequiredText_(customer.name, "customer.name", 160),
@@ -1507,6 +1667,17 @@ function validateCustomer_(customer) {
     savedCustomProducts: validateSavedCustomProductsJson_(customer.savedCustomProducts || "[]"),
     active: customer.active !== false,
   };
+  if (Object.prototype.hasOwnProperty.call(customer, "category")) {
+    result.category = sanitizeCustomerCategory_(customer.category);
+  } else {
+    delete result.category;
+  }
+  return result;
+}
+
+function sanitizeCustomerCategory_(value) {
+  const normalized = String(value ?? "").trim().replace(/\s+/g, " ");
+  return sanitizeText_(normalized, 80);
 }
 
 function validateSavedCustomProductsJson_(value) {
@@ -1860,7 +2031,6 @@ function getPublicErrorMessage_(error) {
     ORDER_NOT_FOUND: true,
     PRODUCT_NOT_FOUND: true,
     PRODUCT_NAME_EXISTS: true,
-    PRODUCT_NAME_INACTIVE: true,
     CUSTOMER_NOT_FOUND: true,
     ORDER_VERSION_REQUIRED: true,
     INVALID_RECEIPT: true,
@@ -1869,6 +2039,7 @@ function getPublicErrorMessage_(error) {
     RECEIPT_CONFLICT: true,
     RECEIPT_NOT_FOUND: true,
     RECEIPT_VERSION_REQUIRED: true,
+    SCHEMA_MIGRATION_REQUIRED: true,
   };
   return publicCodes[error.code] ? String(error.message || "Request failed.") : "Request failed.";
 }
@@ -1983,8 +2154,24 @@ function ensureSheetHeaders_(sheetName, sheet) {
   }
 
   const headerWidth = Math.max(sheet.getLastColumn(), expectedHeaders.length);
-  const currentHeaders = sheet.getRange(1, 1, 1, headerWidth).getValues()[0]
-    .map((header) => String(header || "").trim());
+  const currentHeaders = readNormalizedHeaders_(sheet, headerWidth);
+
+  if (sheetName === "Customers") {
+    if (headersExactlyMatch_(currentHeaders, expectedHeaders)) {
+      if (cacheHeaders) context.headers[sheetName] = true;
+      return;
+    }
+
+    const legacyHeaders = expectedHeaders.slice(0, -1);
+    if (headersExactlyMatch_(currentHeaders, legacyHeaders)) {
+      throw apiError_(
+        "SCHEMA_MIGRATION_REQUIRED",
+        "Customers schema migration is required before this request can be completed."
+      );
+    }
+    throw apiError_("SCHEMA_MISMATCH", "Customers headers do not match the expected schema.");
+  }
+
   const alreadyAligned =
     currentHeaders.length >= expectedHeaders.length &&
     expectedHeaders.every((header, index) => currentHeaders[index] === header);
@@ -1997,6 +2184,18 @@ function ensureSheetHeaders_(sheetName, sheet) {
   alignSheetSchema_(sheetName, sheet);
   invalidateSheetCache_(sheetName);
   if (cacheHeaders) context.headers[sheetName] = true;
+}
+
+function readNormalizedHeaders_(sheet, width) {
+  const headers = sheet.getRange(1, 1, 1, Math.max(1, width)).getValues()[0]
+    .map((header) => String(header || "").trim());
+  while (headers.length > 0 && !headers[headers.length - 1]) headers.pop();
+  return headers;
+}
+
+function headersExactlyMatch_(currentHeaders, expectedHeaders) {
+  return currentHeaders.length === expectedHeaders.length &&
+    expectedHeaders.every((header, index) => currentHeaders[index] === header);
 }
 
 function alignSheetSchema_(sheetName, sheet) {

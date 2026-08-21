@@ -45,3 +45,36 @@ test("invalid Apps Script responses log metadata without response bodies or secr
     else process.env.GOOGLE_SCRIPT_TOKEN = originalToken;
   }
 });
+
+test("customer schema migration requirement maps to HTTP 503", { concurrency: false }, async () => {
+  const originalFetch = globalThis.fetch;
+  const originalWarn = console.warn;
+  const originalUrl = process.env.GOOGLE_SCRIPT_URL;
+  const originalToken = process.env.GOOGLE_SCRIPT_TOKEN;
+
+  process.env.GOOGLE_SCRIPT_URL = "https://example.invalid/apps-script";
+  process.env.GOOGLE_SCRIPT_TOKEN = "test-token";
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    ok: false,
+    code: "SCHEMA_MIGRATION_REQUIRED",
+    error: "Customers schema migration is required.",
+  }), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+  console.warn = () => {};
+
+  try {
+    await assert.rejects(
+      callAppsScript("upsertCustomer", { customer: { id: "TST-CUSTOMER" } }),
+      (error) => error.code === "SCHEMA_MIGRATION_REQUIRED" && error.statusCode === 503
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.warn = originalWarn;
+    if (originalUrl === undefined) delete process.env.GOOGLE_SCRIPT_URL;
+    else process.env.GOOGLE_SCRIPT_URL = originalUrl;
+    if (originalToken === undefined) delete process.env.GOOGLE_SCRIPT_TOKEN;
+    else process.env.GOOGLE_SCRIPT_TOKEN = originalToken;
+  }
+});

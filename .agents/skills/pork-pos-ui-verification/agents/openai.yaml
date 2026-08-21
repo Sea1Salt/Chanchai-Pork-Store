@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pork POS UI Verification"
+  short_description: "Verify Pork POS UI behavior in the browser"
+  default_prompt: "Use $pork-pos-ui-verification to verify this Pork POS UI flow."
