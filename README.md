@@ -1,4 +1,4 @@
-# Pork POS Frontend
+# Chanchai pork store
 
 React/Vite project generated from `pork_pos_first_page_mockup.jsx`.
 
