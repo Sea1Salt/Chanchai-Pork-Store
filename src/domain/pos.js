@@ -477,14 +477,46 @@ export function formatReceiptDate(value) {
   });
 }
 
+function getCurrencyTolerance(value) {
+  return Number.EPSILON * Math.max(1, Math.abs(Number(value) || 0)) * 8;
+}
+
+function normalizeSignedZero(value) {
+  return Object.is(value, -0) ? 0 : value;
+}
+
+export function getBillRounding(subtotalValue, totalValue) {
+  const subtotal = Number(subtotalValue || 0);
+  const total = Number(totalValue || 0);
+  const difference = total - subtotal;
+  const tolerance = getCurrencyTolerance(Math.max(Math.abs(subtotal), Math.abs(total)));
+  if (!Number.isFinite(difference) || Math.abs(difference) <= tolerance) {
+    return { roundingAmount: 0, roundingDirection: "none" };
+  }
+  return {
+    roundingAmount: Math.round(Math.abs(difference) * 1_000_000) / 1_000_000,
+    roundingDirection: difference > 0 ? "up" : "down",
+  };
+}
+
+export function getBillTotals(subtotalValue, savedTotal) {
+  const parsedSubtotal = Number(subtotalValue || 0);
+  const subtotal = normalizeSignedZero(Number.isFinite(parsedSubtotal) ? parsedSubtotal : 0);
+  const hasSavedTotal = savedTotal !== undefined && savedTotal !== null && savedTotal !== "";
+  const parsedSavedTotal = Number(savedTotal || 0);
+  const total = normalizeSignedZero(hasSavedTotal && Number.isFinite(parsedSavedTotal)
+    ? parsedSavedTotal
+    : Math.ceil(subtotal - getCurrencyTolerance(subtotal)));
+  return { subtotal, total, ...getBillRounding(subtotal, total) };
+}
+
 export function getReceiptTotals(items, savedTotal) {
   const subtotal = items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
-  const total = savedTotal === undefined || savedTotal === null || savedTotal === ""
-    ? Math.floor(subtotal)
-    : Number(savedTotal || 0);
+  const totals = getBillTotals(subtotal, savedTotal);
   return {
-    subtotal,
-    total,
-    roundingAmount: Math.max(0, subtotal - total),
+    subtotal: totals.subtotal,
+    total: totals.total,
+    roundingAmount: totals.roundingAmount,
+    roundingDirection: totals.roundingDirection,
   };
 }

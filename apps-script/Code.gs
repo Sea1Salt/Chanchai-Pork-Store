@@ -788,7 +788,7 @@ function updateOrder_(order) {
 
 function saveOrderWithItemsLocked_(order, expectedUpdatedAt) {
   const normalizedItems = normalizeOrderItemsFromCatalog_(order.items);
-  const calculatedTotal = Math.floor(
+  const calculatedTotal = ceilOrderTotal_(
     normalizedItems.reduce((sum, item) => sum + item.amount, 0)
   );
   const existingOrder = readObjects_("Orders").find((row) => String(row.orderId) === String(order.orderId)) || {};
@@ -823,7 +823,7 @@ function saveOrderWithItemsLocked_(order, expectedUpdatedAt) {
 
 function appendNewOrderLocked_(order, ordersSheet, orderItemsSheet) {
   const normalizedItems = normalizeOrderItemsFromCatalog_(order.items);
-  const calculatedTotal = Math.floor(
+  const calculatedTotal = ceilOrderTotal_(
     normalizedItems.reduce((sum, item) => sum + item.amount, 0)
   );
   const now = new Date().toISOString();
@@ -850,6 +850,13 @@ function appendNewOrderLocked_(order, ordersSheet, orderItemsSheet) {
   appendObject_(targetOrdersSheet, SHEETS.Orders, orderRow, "Orders");
   appendOrderItems_(order.orderId, normalizedItems, orderItemsSheet);
   return { ok: true, entityType: "order", orderId: order.orderId, updatedAt: now };
+}
+
+function ceilOrderTotal_(value) {
+  const total = Number(value);
+  if (!Number.isFinite(total)) throw apiError_("INVALID_NUMBER", "Invalid order total.");
+  const tolerance = Number.EPSILON * Math.max(1, Math.abs(total)) * 8;
+  return Math.ceil(total - tolerance);
 }
 
 function replaceOrderItems_(orderId, items) {
@@ -1065,6 +1072,7 @@ function savePorkReceiptLocked_(receipt, expectedUpdatedAt, itemSheet) {
     totalCost: summary.totalCost + item.amount,
     totalWeight: summary.totalWeight + item.weight,
   }), { totalCost: 0, totalWeight: 0 });
+  const persistedTotalCost = floorPorkReceiptTotalCost_(totals.totalCost);
   const now = new Date().toISOString();
   const row = {
     receiptId: receipt.receiptId,
@@ -1073,7 +1081,7 @@ function savePorkReceiptLocked_(receipt, expectedUpdatedAt, itemSheet) {
     sourceName: receipt.sourceName,
     receiverId: receipt.receiverId,
     receiverName: receipt.receiverName,
-    totalCost: totals.totalCost,
+    totalCost: persistedTotalCost,
     totalWeight: totals.totalWeight,
     note: receipt.note,
     createdAt: (existing && existing.createdAt) || now,
@@ -1082,6 +1090,13 @@ function savePorkReceiptLocked_(receipt, expectedUpdatedAt, itemSheet) {
   upsertRow_("PorkReceipts", "receiptId", row);
   replacePorkReceiptItems_(receipt.receiptId, receipt.items, itemSheet);
   return { ok: true, entityType: "porkReceipt", receiptId: receipt.receiptId, updatedAt: now };
+}
+
+function floorPorkReceiptTotalCost_(value) {
+  const total = Number(value);
+  if (!Number.isFinite(total)) throw apiError_("INVALID_NUMBER", "Invalid totalCost.");
+  const tolerance = Number.EPSILON * Math.max(1, Math.abs(total)) * 8;
+  return Math.floor(total + tolerance);
 }
 
 function replacePorkReceiptItems_(receiptId, items, providedSheet) {

@@ -46,6 +46,7 @@ import {
   countCustomerCategories,
   customerMatchesCategoryFilter,
   formatDateKey,
+  getBillTotals,
   getCustomerCategoryFilterValue,
   getCustomerCategoryValidationError,
   getNextEntityId,
@@ -305,8 +306,7 @@ export default function PorkPOSFrontend() {
   });
 
   const subtotal = selectedProducts.reduce((sum, product) => sum + product.amount, 0);
-  const netTotal = Math.floor(subtotal);
-  const roundingAmount = subtotal - netTotal;
+  const { total: netTotal, roundingAmount } = getBillTotals(subtotal);
 
   const {
     syncOrder: syncOrderToSheet,
@@ -839,7 +839,7 @@ export default function PorkPOSFrontend() {
     const nextDeliveryStatus = deliveryInput ? deliveryInput.value : currentOrder.deliveryStatus;
     const nextOrder = {
       ...currentOrder,
-      total: Math.floor(nextItems.reduce((sum, item) => sum + Number(item.amount || 0), 0)),
+      total: getBillTotals(nextItems.reduce((sum, item) => sum + Number(item.amount || 0), 0)).total,
       paymentStatus: nextPaymentStatus,
       deliveryStatus: nextDeliveryStatus,
       orderStatus: getOrderStatus(nextPaymentStatus, nextDeliveryStatus),

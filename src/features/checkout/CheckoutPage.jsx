@@ -126,7 +126,7 @@ export default function CheckoutPage({
         <aside className="lg:sticky lg:top-24 lg:self-start">
           <Card className="overflow-hidden rounded-2xl border bg-white shadow-lg">
             <div className="bg-[#96342F] p-3 text-white lg:p-4">
-              <p className="text-xs text-white/75">ยอดรวมสุทธิ (ปัดเศษลงแล้ว)</p>
+              <p className="text-xs text-white/75">ยอดรวมสุทธิ (ปัดเศษขึ้นแล้ว)</p>
               <p className="mt-1 text-3xl font-black lg:text-4xl">฿{netTotal.toLocaleString()}</p>
               <p className="mt-2 text-xs text-white/80">{orderId}</p>
             </div>
@@ -138,8 +138,8 @@ export default function CheckoutPage({
                 </div>
                 {roundingAmount > 0 && (
                   <div className="mt-1.5 flex justify-between text-xs text-[#96342F]">
-                    <span>ปัดเศษลง</span>
-                    <b>-฿{roundingAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })}</b>
+                    <span>ปัดเศษขึ้น</span>
+                    <b>+฿{roundingAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })}</b>
                   </div>
                 )}
                 <div className="mt-2 flex justify-between border-t pt-2 text-sm">
@@ -178,7 +178,7 @@ export default function CheckoutPage({
                 </p>
               )}
               <p className="mt-3 rounded-xl bg-[#F7F7F7] p-3 text-[11px] leading-5 text-[#777]">
-                PDF/Print และ Google Sheets จะใช้ยอดสุทธิหลังปัดจุดทศนิยมลง
+                PDF/Print และ Google Sheets จะใช้ยอดสุทธิหลังปัดขึ้นเป็นบาทเต็ม
               </p>
             </CardContent>
           </Card>

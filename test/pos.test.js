@@ -10,6 +10,7 @@ import {
   customerMatchesCategoryFilter,
   dedupeCustomerCategories,
   evaluateNumericExpression,
+  getBillTotals,
   getCustomerCategoryFilterValue,
   getCustomerCategoryValidationError,
   getNextEntityId,
@@ -23,6 +24,7 @@ import {
 } from "../src/domain/pos.js";
 import {
   buildReceiptItems,
+  floorReceiptTotal,
   getNextReceiptId,
   getReceiptDateKey,
   limitReceiptWeightInput,
@@ -171,12 +173,66 @@ test("order ids increment within the selected date", () => {
   assert.equal(getNextOrderId(orders, date), "ORD-20260705-004");
 });
 
-test("receipt totals preserve explicit saved total and rounding", () => {
+test("bill totals keep whole baht unchanged and round fractional baht up", () => {
+  assert.deepEqual(getBillTotals(500), {
+    subtotal: 500,
+    total: 500,
+    roundingAmount: 0,
+    roundingDirection: "none",
+  });
+  assert.deepEqual(getBillTotals(500.4), {
+    subtotal: 500.4,
+    total: 501,
+    roundingAmount: 0.6,
+    roundingDirection: "up",
+  });
+});
+
+test("bill totals tolerate floating point noise around a whole baht", () => {
+  const subtotal = 500.00000000000006;
+  assert.deepEqual(getBillTotals(subtotal), {
+    subtotal,
+    total: 500,
+    roundingAmount: 0,
+    roundingDirection: "none",
+  });
+});
+
+test("bill totals normalize signed zero for empty and saved bills", () => {
+  const expected = {
+    subtotal: 0,
+    total: 0,
+    roundingAmount: 0,
+    roundingDirection: "none",
+  };
+
+  assert.deepEqual(getBillTotals(0), expected);
+  assert.deepEqual(getBillTotals(-0), expected);
+  assert.deepEqual(getBillTotals(0, -0), expected);
+  assert.equal(Object.is(getBillTotals(0).total, -0), false);
+  assert.equal(Object.is(getBillTotals(-0).subtotal, -0), false);
+});
+
+test("receipt totals preserve an explicit legacy rounded-down total", () => {
   assert.deepEqual(getReceiptTotals([{ amount: 100.75 }, { amount: 25.5 }], 126), {
     subtotal: 126.25,
     total: 126,
     roundingAmount: 0.25,
+    roundingDirection: "down",
   });
+});
+
+test("receipt totals report upward rounding for explicit and newly calculated totals", () => {
+  const items = [{ amount: 400.25 }, { amount: 100.15 }];
+  const expected = {
+    subtotal: 500.4,
+    total: 501,
+    roundingAmount: 0.6,
+    roundingDirection: "up",
+  };
+
+  assert.deepEqual(getReceiptTotals(items, 501), expected);
+  assert.deepEqual(getReceiptTotals(items), expected);
 });
 
 test("calendar includes leading placeholders and day summaries", () => {
@@ -211,6 +267,22 @@ test("receiving items reuse the dynamic three-field calculator", () => {
   assert.deepEqual(summarizeReceiptItems(items), { totalCost: 150, totalWeight: 1.5 });
 });
 
+test("receiving summary floors only the aggregate cost and preserves decimal items", () => {
+  const items = [
+    { productId: "TST-QA-P001", amount: 500.8, weight: 4.29, unitCost: 116.736 },
+    { productId: "TST-QA-P002", amount: 500.1, weight: 4.29, unitCost: 116.573 },
+  ];
+  const originalItems = structuredClone(items);
+
+  assert.deepEqual(summarizeReceiptItems(items), { totalCost: 1000, totalWeight: 8.58 });
+  assert.equal(summarizeReceiptItems(items).totalWeight.toFixed(3), "8.580");
+  assert.deepEqual(items, originalItems);
+});
+
+test("receiving aggregate flooring tolerates floating point noise near an integer", () => {
+  assert.equal(floorReceiptTotal(1000.0000000000001), 1000);
+});
+
 test("receiving weights are limited and stored to three decimal places", () => {
   assert.equal(limitReceiptWeightInput("0.7142857142857143"), "0.714");
   assert.equal(limitReceiptWeightInput("1.2345+0.6789"), "1.234+0.678");
@@ -235,6 +307,18 @@ test("pork receipts normalize sheet values without product images", () => {
   assert.equal(receipt.totalCost, 250);
   assert.equal(receipt.items[0].unitCost, 100);
   assert.equal(receipt.items[0].customItem, false);
+});
+
+test("legacy pork receipt normalization preserves an explicit decimal total cost", () => {
+  const [receipt] = normalizePorkReceipts([{
+    receiptId: "TST-QA-RCV-LEGACY",
+    totalCost: "1000.9",
+    totalWeight: "8.58",
+    items: [{ productId: "TST-QA-P001", amount: "500.8", weight: "4.29", unitCost: "116.736" }],
+  }]);
+
+  assert.equal(receipt.totalCost, 1000.9);
+  assert.equal(receipt.items[0].amount, 500.8);
 });
 
 test("Apps Script receiving save distinguishes create from update by version", () => {

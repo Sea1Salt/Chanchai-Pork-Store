@@ -59,9 +59,9 @@ function SaleSummary({ customerName, products, totals, themePrimary, onRemovePro
           </div>
           {totals.roundingAmount > 0 && (
             <div className="mt-2 flex justify-between text-sm text-[#96342F]">
-              <span>ปัดเศษลง</span>
+              <span>ปัดเศษขึ้น</span>
               <b>
-                -฿{totals.roundingAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                +฿{totals.roundingAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })}
               </b>
             </div>
           )}
@@ -69,7 +69,7 @@ function SaleSummary({ customerName, products, totals, themePrimary, onRemovePro
             <div className="flex items-end justify-between">
               <div>
                 <b>รวมสุทธิ</b>
-                <p className="text-xs text-[#777]">ปัดจุดทศนิยมลงแล้ว</p>
+                <p className="text-xs text-[#777]">ปัดขึ้นเป็นบาทเต็มแล้ว</p>
               </div>
               <b className="text-3xl" style={{ color: themePrimary }}>
                 ฿{totals.netTotal.toLocaleString()}
@@ -87,7 +87,7 @@ function SaleSummary({ customerName, products, totals, themePrimary, onRemovePro
           ไปหน้าสรุปบิล
         </Button>
         <p className="mt-4 text-center text-xs text-[#777]">
-          <Calculator size={14} className="mr-1 inline" />น้ำหนักแสดง 3 ตำแหน่ง ยอดสุทธิปัดเศษลง
+          <Calculator size={14} className="mr-1 inline" />น้ำหนักแสดง 3 ตำแหน่ง ยอดสุทธิปัดขึ้น
         </p>
       </CardContent>
     </Card>
@@ -110,7 +110,7 @@ function MobileSaleSummary({ customerName, productCount, netTotal, themePrimary,
               <b className="block text-xl leading-none" style={{ color: themePrimary }}>
                 ฿{netTotal.toLocaleString()}
               </b>
-              <span className="mt-1 block text-[10px] font-bold text-[#777]">ปัดเศษลงแล้ว</span>
+              <span className="mt-1 block text-[10px] font-bold text-[#777]">ปัดเศษขึ้นแล้ว</span>
             </div>
           </div>
         </div>

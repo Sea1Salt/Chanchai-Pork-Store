@@ -10,6 +10,13 @@ export function roundReceiptWeight(value) {
   return Math.round((weight + Number.EPSILON) * 1_000) / 1_000;
 }
 
+export function floorReceiptTotal(value) {
+  const total = Number(value || 0);
+  if (!Number.isFinite(total)) return 0;
+  const tolerance = Number.EPSILON * Math.max(1, Math.abs(total)) * 8;
+  return Math.floor(total + tolerance);
+}
+
 export function limitReceiptWeightInput(value) {
   return limitExpressionFractionDigits(value, 3);
 }
@@ -87,6 +94,7 @@ export function summarizeReceiptItems(items = []) {
   }), { totalCost: 0, totalWeight: 0 });
   return {
     ...totals,
+    totalCost: floorReceiptTotal(totals.totalCost),
     totalWeight: roundReceiptWeight(totals.totalWeight),
   };
 }

@@ -21,6 +21,7 @@ import {
   formatInputNumber,
   formatThaiDate,
   formatThaiMonth,
+  getBillTotals,
   getOrderLineDrivers,
   hasArithmeticOperator,
   shiftMonth,
@@ -320,8 +321,7 @@ function OrderDetailModal({ order, synced, updating, syncError, receiptBusy, rec
     return { ...item, amount: calculated.amount, price: calculated.price, weight: calculated.weight };
   });
   const subtotal = calculatedItems.reduce((sum, item) => sum + Number(item.amount || 0), 0);
-  const total = Math.floor(subtotal);
-  const rounding = subtotal - total;
+  const { total, roundingAmount: rounding } = getBillTotals(subtotal);
   const updateLine = (productId, field, value) => {
     setLineError("");
     setEditLines((current) => ({
@@ -357,7 +357,7 @@ function OrderDetailModal({ order, synced, updating, syncError, receiptBusy, rec
               <div className="space-y-2 sm:space-y-3"><textarea id={`edit-delivery-address-${order.orderId}`} defaultValue={order.deliveryAddress || ""} placeholder="ที่อยู่จัดส่ง / หมายเหตุการส่ง" className="min-h-[58px] w-full rounded-lg border border-[#DDD] p-2 text-xs outline-none focus:ring-2 focus:ring-[#96342F] lg:min-h-[90px] lg:rounded-2xl lg:p-4 lg:text-base" /><textarea id={`edit-order-note-${order.orderId}`} defaultValue={order.note || ""} placeholder="หมายเหตุในบิล" className="min-h-[58px] w-full rounded-lg border border-[#DDD] p-2 text-xs outline-none focus:ring-2 focus:ring-[#96342F] lg:min-h-[90px] lg:rounded-2xl lg:p-4 lg:text-base" /></div>
             </div>
             <aside className="rounded-xl bg-[#F7F7F7] p-3 lg:rounded-3xl lg:p-5">
-              <h4 className="text-sm font-black sm:text-xl">สรุปบิลเดิม</h4><div className="mt-2 grid grid-cols-2 gap-2 sm:mt-4 sm:block sm:space-y-3"><InfoBox label="ลูกค้า" value={order.customerName} compact /><InfoBox label="ที่อยู่จัดส่ง" value={order.deliveryAddress || "-"} compact /><div className="rounded-lg bg-white p-2 sm:rounded-2xl sm:p-4"><p className="text-[9px] text-[#777] sm:text-sm">ยอดรวมเดิม</p><p className="text-lg font-black text-[#96342F] sm:text-3xl">฿{order.total.toLocaleString()}</p></div><div className="rounded-lg bg-white p-2 sm:rounded-2xl sm:p-4"><p className="text-[9px] text-[#777] sm:text-sm">ยอดรวมจากรายการปัจจุบัน</p><p className="text-base font-black sm:text-2xl">฿{total.toLocaleString()}</p>{rounding > 0 && <p className="mt-1 text-xs font-bold text-[#96342F]">ปัดเศษลง -฿{rounding.toLocaleString(undefined, { maximumFractionDigits: 2 })}</p>}</div><div className="col-span-2 flex flex-wrap gap-1.5 sm:gap-2">{renderStatusBadge(order.paymentStatus, true)}{renderStatusBadge(order.deliveryStatus, true)}</div></div>
+              <h4 className="text-sm font-black sm:text-xl">สรุปบิลเดิม</h4><div className="mt-2 grid grid-cols-2 gap-2 sm:mt-4 sm:block sm:space-y-3"><InfoBox label="ลูกค้า" value={order.customerName} compact /><InfoBox label="ที่อยู่จัดส่ง" value={order.deliveryAddress || "-"} compact /><div className="rounded-lg bg-white p-2 sm:rounded-2xl sm:p-4"><p className="text-[9px] text-[#777] sm:text-sm">ยอดรวมเดิม</p><p className="text-lg font-black text-[#96342F] sm:text-3xl">฿{order.total.toLocaleString()}</p></div><div className="rounded-lg bg-white p-2 sm:rounded-2xl sm:p-4"><p className="text-[9px] text-[#777] sm:text-sm">ยอดรวมจากรายการปัจจุบัน</p><p className="text-base font-black sm:text-2xl">฿{total.toLocaleString()}</p>{rounding > 0 && <p className="mt-1 text-xs font-bold text-[#96342F]">ปัดเศษขึ้น +฿{rounding.toLocaleString(undefined, { maximumFractionDigits: 2 })}</p>}</div><div className="col-span-2 flex flex-wrap gap-1.5 sm:gap-2">{renderStatusBadge(order.paymentStatus, true)}{renderStatusBadge(order.deliveryStatus, true)}</div></div>
               {!synced && <p className="mt-3 rounded-xl bg-[#EFF6FF] px-3 py-2 text-xs font-bold text-[#2563EB]">บิลนี้ยังไม่ซิงก์สำเร็จ แก้ไขได้หลังบันทึกลง Google Sheets แล้ว</p>}
               <div className="mt-3 grid gap-2 sm:mt-6 sm:gap-3">
                 {order.sheetSyncStatus === "failed" && <Button onClick={() => onRetry(order.orderId)} className="h-9 rounded-lg bg-[#96342F] text-xs font-black hover:bg-[#742622] lg:h-12 lg:rounded-2xl lg:text-sm">ลองบันทึกลงชีทอีกครั้ง</Button>}
