@@ -62,6 +62,7 @@ export default function PricesPage({
   onCopyPreviousPrices,
   onSaveAllPrices,
   onSaveProductPrice,
+  priceSaveBusy,
   catalogLoading,
   catalogError,
   onRetryCatalog,
@@ -225,10 +226,11 @@ export default function PricesPage({
                   </Button>
                   <Button
                     onClick={onSaveAllPrices}
+                    disabled={priceSaveBusy}
                     className="h-8 rounded-lg bg-[#96342F] text-xs font-black uppercase hover:bg-[#742622] lg:h-10 lg:rounded-xl lg:text-sm"
                   >
                     <Save size={14} className="mr-1.5 lg:mr-2 lg:h-[18px] lg:w-[18px]" />
-                    บันทึกราคาสัปดาห์นี้
+                    {priceSaveBusy ? "กำลังบันทึก..." : "บันทึกราคาสัปดาห์นี้"}
                   </Button>
                 </div>
               )}

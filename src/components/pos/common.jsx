@@ -73,9 +73,9 @@ export function PageTitle({ title, subtitle, compact = false, dense = false }) {
   );
 }
 
-export function CardBlock({ title, action, children, compact = false }) {
+export function CardBlock({ title, action, children, compact = false, className = "" }) {
   return (
-    <Card className={`${compact ? "rounded-xl lg:rounded-2xl" : "rounded-2xl lg:rounded-3xl"} border bg-white shadow-sm`}>
+    <Card className={`${compact ? "rounded-xl lg:rounded-2xl" : "rounded-2xl lg:rounded-3xl"} border bg-white shadow-sm ${className}`}>
       <CardContent className={compact ? "p-3 lg:p-4" : "p-3.5 sm:p-4 lg:p-6"}>
         <div className={`${compact ? "mb-2 gap-2 lg:mb-3" : "mb-3 gap-2 lg:mb-4 lg:gap-3"} flex flex-col md:flex-row md:items-center md:justify-between`}>
           <h3 className={`${compact ? "text-base lg:text-lg" : "text-lg sm:text-xl lg:text-2xl"} font-black uppercase`}>{title}</h3>
@@ -137,7 +137,7 @@ export function StatusButton({ active, color, onClick, children, compact = false
   );
 }
 
-export function DashCard({ label, value, icon: Icon, color }) {
+export function DashCard({ label, value, icon: Icon, color, valueClassName = "" }) {
   return (
     <Card className="rounded-xl border bg-white shadow-sm sm:rounded-2xl lg:rounded-3xl">
       <CardContent className="p-2 sm:p-3.5 lg:p-5">
@@ -148,7 +148,7 @@ export function DashCard({ label, value, icon: Icon, color }) {
           <Icon size={14} className="sm:h-[18px] sm:w-[18px] lg:h-6 lg:w-6" />
         </div>
         <p className="text-[9px] leading-tight text-[#777] sm:text-xs lg:text-sm">{label}</p>
-        <p className="mt-0.5 truncate text-base font-black sm:mt-1 sm:text-xl lg:mt-2 lg:text-3xl" style={{ color }}>{value}</p>
+        <p className={`mt-0.5 min-w-0 whitespace-nowrap font-black sm:mt-1 lg:mt-2 ${valueClassName || "text-base sm:text-xl lg:text-3xl"}`} style={{ color }}>{value}</p>
       </CardContent>
     </Card>
   );

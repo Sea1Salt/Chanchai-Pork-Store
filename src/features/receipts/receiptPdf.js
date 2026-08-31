@@ -53,9 +53,17 @@ async function waitForImages(root) {
   }));
 }
 
-function fileName(orderId) {
-  const safe = String(orderId || "receipt").trim().replace(/[<>:"/\\|?*\u0000-\u001F]/g, "-").replace(/\.+$/g, "");
+function fileName(documentId) {
+  const safe = String(documentId || "receipt").trim().replace(/[<>:"/\\|?*\u0000-\u001F]/g, "-").replace(/\.+$/g, "");
   return `${safe || "receipt"}.pdf`;
+}
+
+export function getReceiptPdfDocumentId(receipt = {}) {
+  return String(receipt.orderId || receipt.mergedBillId || receipt.receiptId || "").trim();
+}
+
+export function getReceiptPdfFileName(receipt = {}) {
+  return fileName(getReceiptPdfDocumentId(receipt));
 }
 
 function download(blob, name) {
@@ -73,8 +81,10 @@ function download(blob, name) {
 
 export async function exportReceiptElementPdf({ receipt, rootElement }) {
   let stage = "PDF-01";
+  let documentId = "";
   try {
-    if (!receipt || !Array.isArray(receipt.items) || !receipt.orderId) throw pdfError("PDF-01", "ข้อมูลเลขบิลหรือรายการสินค้าไม่ครบ");
+    documentId = getReceiptPdfDocumentId(receipt);
+    if (!receipt || !documentId) throw pdfError("PDF-01", "ข้อมูลเลขบิลไม่ครบ");
     await nextPaint();
     await nextPaint();
     stage = "PDF-02";
@@ -121,10 +131,10 @@ export async function exportReceiptElementPdf({ receipt, rootElement }) {
       if (index > 0) pdf.addPage("a4", "portrait");
       pdf.addImage(imageData, "PNG", 0, -(pageHeight * index), pageWidth, imageHeight, "receipt-image", "FAST");
     }
-    download(pdf.output("blob"), fileName(receipt.orderId));
+    download(pdf.output("blob"), getReceiptPdfFileName(receipt));
   } catch (error) {
     const formatted = formatError(error, stage);
-    console.error("[ReceiptPDF]", { stage, message: formatted, error, orderId: receipt?.orderId || "" });
+    console.error("[ReceiptPDF]", { stage, message: formatted, error, documentId });
     throw new Error(formatted);
   } finally {
     if (rootElement) delete rootElement.dataset.pdfCapturing;

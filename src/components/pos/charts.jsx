@@ -38,7 +38,7 @@ export function BarChart({
   );
 }
 
-export function DonutChart({ data, centerLabel, centerValue }) {
+export function DonutChart({ data, centerLabel, centerValue, valuePrefix = "฿", valueSuffix = "" }) {
   const total = data.reduce((sum, item) => sum + item.value, 0) || 1;
   let current = 0;
   const segments = data.map((item) => {
@@ -72,7 +72,7 @@ export function DonutChart({ data, centerLabel, centerValue }) {
                 <b className="text-xs lg:text-base">{item.label}</b>
               </div>
               <div className="text-right">
-                <p className="text-xs font-black lg:text-base">฿{item.value.toLocaleString()}</p>
+                <p className="text-xs font-black lg:text-base">{valuePrefix}{item.value.toLocaleString()}{valueSuffix}</p>
                 <p className="text-[10px] text-[#777] lg:text-xs">{percent}%</p>
               </div>
             </div>

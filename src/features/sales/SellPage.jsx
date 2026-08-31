@@ -1,5 +1,5 @@
 import React from "react";
-import { Calculator, Plus, ReceiptText, Trash2 } from "lucide-react";
+import { Plus, ReceiptText, Trash2 } from "lucide-react";
 import { AppShell, PageTitle } from "@/components/pos/common";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -53,28 +53,14 @@ function SaleSummary({ customerName, products, totals, themePrimary, onRemovePro
         </div>
 
         <div className="mt-5 rounded-2xl bg-[#F7F7F7] p-4">
-          <div className="flex justify-between text-sm">
-            <span className="text-[#777]">รวมสินค้าก่อนปัดเศษ</span>
-            <b>฿{totals.subtotal.toLocaleString()}</b>
-          </div>
-          {totals.roundingAmount > 0 && (
-            <div className="mt-2 flex justify-between text-sm text-[#96342F]">
-              <span>ปัดเศษขึ้น</span>
-              <b>
-                +฿{totals.roundingAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })}
-              </b>
+          <div className="flex items-end justify-between gap-3">
+            <div>
+              <b>รวมสุทธิ</b>
+              <p className="text-xs text-[#777]">รวมจากราคารายการที่ปัดแล้ว</p>
             </div>
-          )}
-          <div className="mt-3 border-t pt-3">
-            <div className="flex items-end justify-between">
-              <div>
-                <b>รวมสุทธิ</b>
-                <p className="text-xs text-[#777]">ปัดขึ้นเป็นบาทเต็มแล้ว</p>
-              </div>
-              <b className="text-3xl" style={{ color: themePrimary }}>
-                ฿{totals.netTotal.toLocaleString()}
-              </b>
-            </div>
+            <b className="text-3xl" style={{ color: themePrimary }}>
+              ฿{totals.netTotal.toLocaleString()}
+            </b>
           </div>
         </div>
 
@@ -87,7 +73,7 @@ function SaleSummary({ customerName, products, totals, themePrimary, onRemovePro
           ไปหน้าสรุปบิล
         </Button>
         <p className="mt-4 text-center text-xs text-[#777]">
-          <Calculator size={14} className="mr-1 inline" />น้ำหนักแสดง 3 ตำแหน่ง ยอดสุทธิปัดขึ้น
+          น้ำหนักแสดง 3 ตำแหน่ง · ราคารวมแต่ละรายการปัดตามหลัก 0.50 บาท
         </p>
       </CardContent>
     </Card>
@@ -110,7 +96,7 @@ function MobileSaleSummary({ customerName, productCount, netTotal, themePrimary,
               <b className="block text-xl leading-none" style={{ color: themePrimary }}>
                 ฿{netTotal.toLocaleString()}
               </b>
-              <span className="mt-1 block text-[10px] font-bold text-[#777]">ปัดเศษขึ้นแล้ว</span>
+              <span className="mt-1 block text-[10px] font-bold text-[#777]">รวมราคารายการที่ปัดแล้ว</span>
             </div>
           </div>
         </div>
@@ -148,6 +134,7 @@ export default function SellPage({
           title="เลือกสินค้า / เปิดบิล"
           subtitle={`ผู้ขาย: ${seller.name} · ลูกค้า: ${customer.name}`}
           compact
+          dense
         />
       </div>
 

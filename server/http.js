@@ -25,6 +25,9 @@ export function sendError(res, error) {
 function getSafeServerErrorMessage(code) {
   const messages = {
     SERVER_NOT_CONFIGURED: "ระบบยังตั้งค่าการเชื่อมต่อ Google Sheets ไม่ครบ",
+    SCHEMA_MIGRATION_REQUIRED: "โครงสร้าง Google Sheets ยังไม่พร้อม กรุณารัน migration ที่ตรงกับฟีเจอร์ใน Google Apps Script",
+    SCHEMA_MISMATCH: "โครงสร้าง Google Sheets ไม่ตรงกับระบบ กรุณาตรวจ header และ migration",
+    UNKNOWN_ACTION: "Apps Script ยังไม่รองรับคำสั่งนี้ กรุณาตรวจว่า deploy เวอร์ชันล่าสุดแล้ว",
     UPSTREAM_TIMEOUT: "Google Sheets ตอบช้าเกินกำหนด กรุณาลองใหม่",
     UPSTREAM_INVALID_RESPONSE: "Google Sheets ตอบกลับไม่สมบูรณ์ กรุณาลองใหม่",
     UPSTREAM_REQUEST_FAILED: "ไม่สามารถอ่านข้อมูลจาก Google Sheets ได้ กรุณาลองใหม่",

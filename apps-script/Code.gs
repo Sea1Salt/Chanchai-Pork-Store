@@ -1,4 +1,5 @@
 const SPREADSHEET_ID = "1kfGZhaoCX6SjoILRo9EQwxuJXv8lCNohQ9FmWDitJrk";
+const SPREADSHEET_ID_PROPERTY = "PORK_POS_SPREADSHEET_ID";
 const APP_TOKEN_PROPERTY = "PORK_POS_APP_TOKEN";
 const PIN_PEPPER_PROPERTY = "PORK_POS_PIN_PEPPER";
 const LOCK_TIMEOUT_MS = 30000;
@@ -8,6 +9,35 @@ const LOGIN_SELLERS_CACHE_KEY = "login-sellers-v1";
 const LOGIN_SELLERS_CACHE_SECONDS = 300;
 const RETIRED_PRODUCT_IDS = ["P007"];
 const PRODUCT_SEQUENCE_PROPERTY = "PORK_POS_PRODUCT_SEQUENCE";
+const ORDER_LOAD_TEST_PREFIX = "TST-QA-PERF-";
+const ORDER_LOAD_TEST_CUSTOMER_COUNT = 50;
+const ORDER_LOAD_TEST_ORDER_COUNT = 500;
+const ORDER_LOAD_TEST_ITEM_COUNT = 2000;
+const RECEIVING_LOAD_TEST_RECEIPT_COUNT = 100;
+const RECEIVING_LOAD_TEST_ITEM_COUNT = 1000;
+const ORDER_LOAD_TEST_CATEGORIES = ["ร้านกะเพรา", "ร้านหมูกระทะ", "ร้านข้าวแกง", "ร้านอาหารตามสั่ง", "ร้านชาบู"];
+const ORDER_LOAD_TEST_CATALOG = [
+  { id: "P001", name: "สามชั้น", price: 180 },
+  { id: "P002", name: "สันคอ", price: 165 },
+  { id: "P003", name: "บดหยาบ", price: 150 },
+  { id: "P004", name: "ซี่โครง", price: 140 },
+  { id: "P005", name: "สันนอก", price: 155 },
+  { id: "P006", name: "สะโพกชายสัน", price: 145 },
+  { id: "P008", name: "เล้ง", price: 120 },
+  { id: "P009", name: "ซี่โครงอ่อน", price: 160 },
+];
+const RECEIVING_LOAD_TEST_CATALOG = [
+  { id: "P001", name: "สามชั้น", unitCost: 118 },
+  { id: "P002", name: "สันคอ", unitCost: 112 },
+  { id: "P003", name: "บดหยาบ", unitCost: 98 },
+  { id: "P004", name: "ซี่โครง", unitCost: 91 },
+  { id: "P005", name: "สันนอก", unitCost: 106 },
+  { id: "P006", name: "สะโพกชายสัน", unitCost: 93 },
+  { id: "P008", name: "เล้ง", unitCost: 75 },
+  { id: "P009", name: "ซี่โครงอ่อน", unitCost: 104 },
+  { id: "P010", name: "สันใน", unitCost: 126 },
+  { id: "P013", name: "มัน", unitCost: 62 },
+];
 let REQUEST_CONTEXT = null;
 
 const API_ACTIONS = {
@@ -18,7 +48,11 @@ const API_ACTIONS = {
   createOrder: true,
   updateOrder: true,
   updateOrderStatus: true,
+  recordOrderPayment: true,
   deleteOrder: true,
+  mergeCustomerBills: true,
+  updateMergedBillStatus: true,
+  cancelMergedBill: true,
   getPorkReceipts: true,
   createPorkReceipt: true,
   updatePorkReceipt: true,
@@ -65,8 +99,48 @@ const SHEETS = {
     "note",
     "createdAt",
     "updatedAt",
+    "cashReceived",
+    "changeAmount",
+    "outstandingAmount",
   ],
   OrderItems: ["orderId", "productId", "name", "amount", "weight", "price"],
+  OrderPayments: [
+    "paymentId",
+    "clientRequestId",
+    "orderId",
+    "receivedAmount",
+    "appliedAmount",
+    "changeAmount",
+    "actorId",
+    "actorName",
+    "sourceType",
+    "sourceId",
+    "status",
+    "createdAt",
+    "voidedAt",
+  ],
+  MergedBills: [
+    "mergedBillId",
+    "clientRequestId",
+    "customerId",
+    "customerName",
+    "total",
+    "paymentStatus",
+    "status",
+    "createdById",
+    "createdBy",
+    "createdAt",
+    "updatedAt",
+  ],
+  MergedBillLines: [
+    "mergedBillId",
+    "sourceOrderId",
+    "sourceOrderDate",
+    "sourceTotal",
+    "sourceUpdatedAt",
+    "sortOrder",
+    "sourceOutstanding",
+  ],
   PorkReceipts: [
     "receiptId",
     "clientRequestId",
@@ -240,6 +314,126 @@ function verifyCustomerCategorySchema() {
   return { ok: true, verification };
 }
 
+// Editor-only. Run only after a confirmed Drive backup; Web App requests never create these sheets.
+function migrateMergedBillsSchema() {
+  try {
+    const result = withScriptLock_(() => {
+      const spreadsheet = getSpreadsheet_();
+      const changed = [];
+      ["MergedBills", "MergedBillLines"].forEach((sheetName) => {
+        let sheet = spreadsheet.getSheetByName(sheetName);
+        if (!sheet) {
+          sheet = spreadsheet.insertSheet(sheetName);
+          sheet.getRange(1, 1, 1, SHEETS[sheetName].length).setValues([SHEETS[sheetName]]);
+          sheet.setFrozenRows(1);
+          sheet.getRange(1, 1, 1, SHEETS[sheetName].length).setFontWeight("bold").setBackground("#FEE2E2");
+          changed.push(sheetName);
+          return;
+        }
+        const supportsPaymentMigration = sheetName === "MergedBillLines" &&
+          sheetHasExpectedHeaders_(sheet, SHEETS.MergedBillLines.slice(0, -1));
+        if (!sheetHasExpectedHeaders_(sheet, SHEETS[sheetName]) && !supportsPaymentMigration) {
+          throw apiError_("SCHEMA_MISMATCH", `${sheetName} headers do not match the expected schema.`);
+        }
+      });
+      return { sheets: ["MergedBills", "MergedBillLines"], changed, created: changed.length > 0 };
+    });
+    audit_("migrateMergedBillsSchema", true, "maintenance", "MergedBills", result.created ? "SCHEMA_MIGRATED" : "OK");
+    return { ok: true, migration: result };
+  } catch (error) {
+    audit_("migrateMergedBillsSchema", false, "maintenance", "MergedBills", error.code || "MIGRATION_FAILED");
+    throw error;
+  }
+}
+
+// Editor-only. Run only after a confirmed Drive backup. This migration is additive and idempotent.
+function migrateOrderPaymentsSchema() {
+  try {
+    const result = withScriptLock_(() => {
+      const spreadsheet = getSpreadsheet_();
+      const ordersSheet = spreadsheet.getSheetByName("Orders");
+      const mergedLineSheet = spreadsheet.getSheetByName("MergedBillLines");
+      if (!ordersSheet || !mergedLineSheet) {
+        throw apiError_(
+          "SCHEMA_MIGRATION_REQUIRED",
+          "Orders and merged bill schemas must exist before migrating order payments."
+        );
+      }
+
+      const changed = [];
+      const ordersLegacyHeaders = SHEETS.Orders.slice(0, -3);
+      const orderHeaders = readNormalizedHeaders_(
+        ordersSheet,
+        Math.max(ordersSheet.getLastColumn(), SHEETS.Orders.length)
+      );
+      const ordersNeedMigration = headersExactlyMatch_(orderHeaders, ordersLegacyHeaders);
+      if (!ordersNeedMigration && !headersExactlyMatch_(orderHeaders, SHEETS.Orders)) {
+        throw apiError_("SCHEMA_MISMATCH", "Orders headers do not match a supported payment schema.");
+      }
+
+      const mergedLineLegacyHeaders = SHEETS.MergedBillLines.slice(0, -1);
+      const mergedLineHeaders = readNormalizedHeaders_(
+        mergedLineSheet,
+        Math.max(mergedLineSheet.getLastColumn(), SHEETS.MergedBillLines.length)
+      );
+      const mergedLinesNeedMigration = headersExactlyMatch_(mergedLineHeaders, mergedLineLegacyHeaders);
+      if (!mergedLinesNeedMigration && !headersExactlyMatch_(mergedLineHeaders, SHEETS.MergedBillLines)) {
+        throw apiError_("SCHEMA_MISMATCH", "MergedBillLines headers do not match a supported payment schema.");
+      }
+
+      let paymentSheet = spreadsheet.getSheetByName("OrderPayments");
+      if (paymentSheet && !sheetHasExpectedHeaders_(paymentSheet, SHEETS.OrderPayments)) {
+        throw apiError_("SCHEMA_MISMATCH", "OrderPayments headers do not match the expected schema.");
+      }
+
+      if (ordersNeedMigration) {
+        appendSheetHeaders_(ordersSheet, ordersLegacyHeaders.length, SHEETS.Orders.slice(-3));
+        changed.push("Orders");
+      }
+
+      if (mergedLinesNeedMigration) {
+        appendSheetHeaders_(mergedLineSheet, mergedLineLegacyHeaders.length, ["sourceOutstanding"]);
+        const dataRowCount = Math.max(0, mergedLineSheet.getLastRow() - 1);
+        if (dataRowCount > 0) {
+          const sourceTotalColumn = mergedLineLegacyHeaders.indexOf("sourceTotal") + 1;
+          const values = mergedLineSheet.getRange(2, sourceTotalColumn, dataRowCount, 1).getValues();
+          mergedLineSheet.getRange(2, SHEETS.MergedBillLines.length, dataRowCount, 1).setValues(values);
+        }
+        changed.push("MergedBillLines");
+      }
+
+      if (!paymentSheet) {
+        paymentSheet = spreadsheet.insertSheet("OrderPayments");
+        paymentSheet.getRange(1, 1, 1, SHEETS.OrderPayments.length).setValues([SHEETS.OrderPayments]);
+        paymentSheet.setFrozenRows(1);
+        paymentSheet.getRange(1, 1, 1, SHEETS.OrderPayments.length).setFontWeight("bold").setBackground("#FEE2E2");
+        changed.push("OrderPayments");
+      }
+
+      resetRequestContext_();
+      return {
+        sheets: ["Orders", "OrderPayments", "MergedBillLines"],
+        changed,
+        migrated: changed.length > 0,
+        orderRows: Math.max(0, ordersSheet.getLastRow() - 1),
+        mergedLineRows: Math.max(0, mergedLineSheet.getLastRow() - 1),
+      };
+    });
+    audit_("migrateOrderPaymentsSchema", true, "maintenance", "OrderPayments", result.migrated ? "SCHEMA_MIGRATED" : "OK");
+    return { ok: true, migration: result };
+  } catch (error) {
+    audit_("migrateOrderPaymentsSchema", false, "maintenance", "OrderPayments", error.code || "MIGRATION_FAILED");
+    throw error;
+  }
+}
+
+function appendSheetHeaders_(sheet, currentHeaderCount, headersToAppend) {
+  if (!headersToAppend || headersToAppend.length === 0) return;
+  const firstColumn = Number(currentHeaderCount || 0) + 1;
+  sheet.getRange(1, firstColumn, 1, headersToAppend.length).setValues([headersToAppend]);
+  sheet.getRange(1, firstColumn, 1, headersToAppend.length).setFontWeight("bold").setBackground("#FEE2E2");
+}
+
 function migrateCustomerCategorySchemaOnSheet_(sheet) {
   const expectedHeaders = SHEETS.Customers;
   const before = verifyCustomerCategorySchemaOnSheet_(sheet);
@@ -390,6 +584,614 @@ function cleanupTestData() {
   });
   audit_("cleanupTestData", true, "maintenance", "TST-", "OK");
   return { ok: true, removed };
+}
+
+function seedOrderLoadTestData() {
+  const result = withScriptLock_(() => {
+    assertOrderLoadTestTarget_();
+    const sheets = getOrderLoadTestSheets_();
+    assertOrderLoadTestSchemas_(sheets);
+    const existing = readOrderLoadTestFixture_(sheets);
+    const existingCount = existing.customers.length + existing.orders.length + existing.orderItems.length;
+
+    if (existingCount > 0) {
+      return {
+        ...verifyOrderLoadTestDataOnSheets_(sheets),
+        changed: false,
+        inserted: { customers: 0, orders: 0, orderItems: 0 },
+      };
+    }
+
+    const fixture = buildOrderLoadTestFixture_(getOrderLoadTestDateKeys_(new Date()));
+    appendOrderLoadTestRows_("Customers", sheets.Customers, fixture.customers);
+    appendOrderLoadTestRows_("Orders", sheets.Orders, fixture.orders);
+    appendOrderLoadTestRows_("OrderItems", sheets.OrderItems, fixture.orderItems);
+
+    return {
+      ...verifyOrderLoadTestDataOnSheets_(sheets),
+      changed: true,
+      inserted: {
+        customers: fixture.customers.length,
+        orders: fixture.orders.length,
+        orderItems: fixture.orderItems.length,
+      },
+    };
+  });
+  console.log(JSON.stringify({ action: "seedOrderLoadTestData", ...result }));
+  return { ok: true, ...result };
+}
+
+function verifyOrderLoadTestData() {
+  const verification = withScriptLock_(() => {
+    assertOrderLoadTestTarget_();
+    const sheets = getOrderLoadTestSheets_();
+    assertOrderLoadTestSchemas_(sheets);
+    return verifyOrderLoadTestDataOnSheets_(sheets);
+  });
+  console.log(JSON.stringify({ action: "verifyOrderLoadTestData", ...verification }));
+  return { ok: true, ...verification };
+}
+
+function cleanupOrderLoadTestData() {
+  const result = withScriptLock_(() => {
+    assertOrderLoadTestTarget_();
+    const sheets = getOrderLoadTestSheets_();
+    assertOrderLoadTestSchemas_(sheets);
+    const removed = {
+      orderItems: deleteOrderLoadTestRows_("OrderItems", sheets.OrderItems, "orderId"),
+      orders: deleteOrderLoadTestRows_("Orders", sheets.Orders, "orderId"),
+      customers: deleteOrderLoadTestRows_("Customers", sheets.Customers, "id"),
+    };
+    const remainingFixture = readOrderLoadTestFixture_(sheets);
+    const remaining = {
+      customers: remainingFixture.customers.length,
+      orders: remainingFixture.orders.length,
+      orderItems: remainingFixture.orderItems.length,
+    };
+    if (remaining.customers || remaining.orders || remaining.orderItems) {
+      throw apiError_("PERF_FIXTURE_CLEANUP_INCOMPLETE", "Order load-test cleanup did not remove every fixture row.");
+    }
+    return { fixturePrefix: ORDER_LOAD_TEST_PREFIX, removed, remaining };
+  });
+  console.log(JSON.stringify({ action: "cleanupOrderLoadTestData", ...result }));
+  return { ok: true, ...result };
+}
+
+function seedReceivingLoadTestData() {
+  const result = withScriptLock_(() => {
+    assertOrderLoadTestTarget_();
+    const sheets = getReceivingLoadTestSheets_();
+    assertReceivingLoadTestSchemas_(sheets);
+    const existing = readReceivingLoadTestFixture_(sheets);
+    const existingCount = existing.receipts.length + existing.receiptItems.length;
+
+    if (existingCount > 0) {
+      return {
+        ...verifyReceivingLoadTestDataOnSheets_(sheets),
+        changed: false,
+        inserted: { receipts: 0, receiptItems: 0 },
+      };
+    }
+
+    const fixture = buildReceivingLoadTestFixture_(getOrderLoadTestDateKeys_(new Date()));
+    appendOrderLoadTestRows_("PorkReceipts", sheets.PorkReceipts, fixture.receipts);
+    appendOrderLoadTestRows_("PorkReceiptItems", sheets.PorkReceiptItems, fixture.receiptItems);
+
+    return {
+      ...verifyReceivingLoadTestDataOnSheets_(sheets),
+      changed: true,
+      inserted: {
+        receipts: fixture.receipts.length,
+        receiptItems: fixture.receiptItems.length,
+      },
+    };
+  });
+  console.log(JSON.stringify({ action: "seedReceivingLoadTestData", ...result }));
+  return { ok: true, ...result };
+}
+
+function verifyReceivingLoadTestData() {
+  const verification = withScriptLock_(() => {
+    assertOrderLoadTestTarget_();
+    const sheets = getReceivingLoadTestSheets_();
+    assertReceivingLoadTestSchemas_(sheets);
+    return verifyReceivingLoadTestDataOnSheets_(sheets);
+  });
+  console.log(JSON.stringify({ action: "verifyReceivingLoadTestData", ...verification }));
+  return { ok: true, ...verification };
+}
+
+function cleanupReceivingLoadTestData() {
+  const result = withScriptLock_(() => {
+    assertOrderLoadTestTarget_();
+    const sheets = getReceivingLoadTestSheets_();
+    assertReceivingLoadTestSchemas_(sheets);
+    const removed = {
+      receiptItems: deleteOrderLoadTestRows_("PorkReceiptItems", sheets.PorkReceiptItems, "receiptId"),
+      receipts: deleteOrderLoadTestRows_("PorkReceipts", sheets.PorkReceipts, "receiptId"),
+    };
+    const remainingFixture = readReceivingLoadTestFixture_(sheets);
+    const remaining = {
+      receipts: remainingFixture.receipts.length,
+      receiptItems: remainingFixture.receiptItems.length,
+    };
+    if (remaining.receipts || remaining.receiptItems) {
+      throw apiError_("PERF_FIXTURE_CLEANUP_INCOMPLETE", "Receiving load-test cleanup did not remove every fixture row.");
+    }
+    return { fixturePrefix: ORDER_LOAD_TEST_PREFIX, removed, remaining };
+  });
+  console.log(JSON.stringify({ action: "cleanupReceivingLoadTestData", ...result }));
+  return { ok: true, ...result };
+}
+
+function assertOrderLoadTestTarget_() {
+  const configuredId = String(
+    PropertiesService.getScriptProperties().getProperty(SPREADSHEET_ID_PROPERTY) || ""
+  ).trim();
+  if (!configuredId) {
+    throw apiError_("PERF_FIXTURE_TARGET_REQUIRED", `${SPREADSHEET_ID_PROPERTY} must point to an isolated test spreadsheet.`);
+  }
+  if (configuredId === SPREADSHEET_ID) {
+    throw apiError_("PERF_FIXTURE_PRODUCTION_TARGET", "Order load-test data cannot target the fallback spreadsheet.");
+  }
+}
+
+function getOrderLoadTestSheets_() {
+  return {
+    Customers: getSheet_("Customers"),
+    Orders: getSheet_("Orders"),
+    OrderItems: getSheet_("OrderItems"),
+  };
+}
+
+function getReceivingLoadTestSheets_() {
+  return {
+    PorkReceipts: getSheet_("PorkReceipts"),
+    PorkReceiptItems: getSheet_("PorkReceiptItems"),
+  };
+}
+
+function assertOrderLoadTestSchemas_(sheets) {
+  ["Customers", "Orders", "OrderItems"].forEach((sheetName) => {
+    const sheet = sheets[sheetName];
+    const expectedHeaders = SHEETS[sheetName];
+    if (!sheet || sheet.getLastRow() === 0) {
+      throw apiError_("PERF_FIXTURE_SCHEMA_MISMATCH", `Missing ${sheetName} schema in the load-test spreadsheet.`);
+    }
+    const currentHeaders = readNormalizedHeaders_(sheet, Math.max(sheet.getLastColumn(), expectedHeaders.length));
+    if (!headersExactlyMatch_(currentHeaders, expectedHeaders)) {
+      throw apiError_("PERF_FIXTURE_SCHEMA_MISMATCH", `${sheetName} headers do not match the expected schema.`);
+    }
+  });
+}
+
+function assertReceivingLoadTestSchemas_(sheets) {
+  ["PorkReceipts", "PorkReceiptItems"].forEach((sheetName) => {
+    const sheet = sheets[sheetName];
+    const expectedHeaders = SHEETS[sheetName];
+    if (!sheet || sheet.getLastRow() === 0) {
+      throw apiError_("PERF_FIXTURE_SCHEMA_MISMATCH", `Missing ${sheetName} schema in the load-test spreadsheet.`);
+    }
+    const currentHeaders = readNormalizedHeaders_(sheet, Math.max(sheet.getLastColumn(), expectedHeaders.length));
+    if (!headersExactlyMatch_(currentHeaders, expectedHeaders)) {
+      throw apiError_("PERF_FIXTURE_SCHEMA_MISMATCH", `${sheetName} headers do not match the expected schema.`);
+    }
+  });
+}
+
+function getOrderLoadTestDateKeys_(now) {
+  const reference = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+  const timezone = Session.getScriptTimeZone();
+  return Array.from({ length: 15 }, (_, index) => {
+    const offsetDays = 14 - index;
+    const date = new Date(reference.getTime() - offsetDays * 24 * 60 * 60 * 1000);
+    return Utilities.formatDate(date, timezone, "yyyy-MM-dd");
+  });
+}
+
+function buildOrderLoadTestFixture_(dateKeys) {
+  if (!Array.isArray(dateKeys) || dateKeys.length !== 15 || !dateKeys.every((key) => /^\d{4}-\d{2}-\d{2}$/.test(key))) {
+    throw apiError_("PERF_FIXTURE_DATE_KEYS_INVALID", "Order load-test fixture requires 15 date keys.");
+  }
+
+  const customers = Array.from({ length: ORDER_LOAD_TEST_CUSTOMER_COUNT }, (_, index) => {
+    const customerNumber = index + 1;
+    return objectToSheetRow_("Customers", {
+      id: `${ORDER_LOAD_TEST_PREFIX}C${String(customerNumber).padStart(3, "0")}`,
+      name: `ลูกค้าทดสอบประสิทธิภาพ ${String(customerNumber).padStart(2, "0")}`,
+      address: "ที่อยู่สำหรับทดสอบเท่านั้น",
+      note: ORDER_LOAD_TEST_PREFIX,
+      active: true,
+      customPrices: "{}",
+      savedProducts: "[]",
+      savedCustomProducts: "[]",
+      category: ORDER_LOAD_TEST_CATEGORIES[index % ORDER_LOAD_TEST_CATEGORIES.length],
+    });
+  });
+
+  const orders = [];
+  const orderItems = [];
+  let orderIndex = 0;
+  dateKeys.forEach((dateKey, dateIndex) => {
+    const ordersForDate = dateIndex < 5 ? 34 : 33;
+    for (let dateOrderIndex = 0; dateOrderIndex < ordersForDate; dateOrderIndex += 1) {
+      const orderNumber = orderIndex + 1;
+      const orderId = `${ORDER_LOAD_TEST_PREFIX}ORD-${String(orderNumber).padStart(3, "0")}`;
+      const customerNumber = (orderIndex % ORDER_LOAD_TEST_CUSTOMER_COUNT) + 1;
+      const customerId = `${ORDER_LOAD_TEST_PREFIX}C${String(customerNumber).padStart(3, "0")}`;
+      const customerName = `ลูกค้าทดสอบประสิทธิภาพ ${String(customerNumber).padStart(2, "0")}`;
+      const itemCount = getOrderLoadTestItemCount_(orderIndex);
+      let orderTotal = 0;
+
+      for (let itemIndex = 0; itemIndex < itemCount; itemIndex += 1) {
+        const product = ORDER_LOAD_TEST_CATALOG[(orderIndex + itemIndex) % ORDER_LOAD_TEST_CATALOG.length];
+        const weight = Number((0.5 + ((orderIndex + itemIndex) % 12) * 0.125).toFixed(3));
+        const amount = Number((weight * product.price + ((orderIndex + itemIndex) % 4) * 0.25).toFixed(2));
+        orderTotal += amount;
+        orderItems.push(objectToSheetRow_("OrderItems", {
+          orderId,
+          productId: product.id,
+          name: product.name,
+          amount,
+          weight,
+          price: product.price,
+        }));
+      }
+
+      const minute = String(dateOrderIndex).padStart(2, "0");
+      const timestamp = `${dateKey}T03:${minute}:00.000Z`;
+      const deliveryStatus = ["pickup", "pending", "delivered"][orderIndex % 3];
+      const orderStatus = orderIndex % 11 === 0
+        ? "cancelled"
+        : (deliveryStatus === "delivered" ? "completed" : "active");
+      orders.push(objectToSheetRow_("Orders", {
+        orderId,
+        clientRequestId: `${ORDER_LOAD_TEST_PREFIX}REQ-${String(orderNumber).padStart(3, "0")}`,
+        time: `10:${minute}`,
+        sellerId: "S001",
+        seller: "Admin",
+        customerId,
+        customerName,
+        phone: "-",
+        total: Math.floor(orderTotal),
+        paymentStatus: orderIndex % 2 === 0 ? "paid" : "unpaid",
+        deliveryStatus,
+        orderStatus,
+        deliveryAddress: "ที่อยู่สำหรับทดสอบเท่านั้น",
+        note: ORDER_LOAD_TEST_PREFIX,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      }));
+      orderIndex += 1;
+    }
+  });
+
+  if (orders.length !== ORDER_LOAD_TEST_ORDER_COUNT || orderItems.length !== ORDER_LOAD_TEST_ITEM_COUNT) {
+    throw apiError_("PERF_FIXTURE_BUILD_FAILED", "Order load-test fixture counts are invalid.");
+  }
+  return { customers, orders, orderItems };
+}
+
+function getOrderLoadTestItemCount_(orderIndex) {
+  const block = [1, 1, 2, 3, 4, 5, 7, 8, 1, 2, 3, 4, 5, 5, 6, 7];
+  if (orderIndex < 496) return block[orderIndex % block.length];
+  return [1, 3, 5, 7][orderIndex - 496];
+}
+
+function buildReceivingLoadTestFixture_(dateKeys) {
+  if (!Array.isArray(dateKeys) || dateKeys.length !== 15 || !dateKeys.every((key) => /^\d{4}-\d{2}-\d{2}$/.test(key))) {
+    throw apiError_("PERF_FIXTURE_DATE_KEYS_INVALID", "Receiving load-test fixture requires 15 date keys.");
+  }
+
+  const receipts = [];
+  const receiptItems = [];
+  let receiptIndex = 0;
+  dateKeys.forEach((dateKey, dateIndex) => {
+    const receiptsForDate = dateIndex < 10 ? 7 : 6;
+    for (let dateReceiptIndex = 0; dateReceiptIndex < receiptsForDate; dateReceiptIndex += 1) {
+      const receiptNumber = receiptIndex + 1;
+      const receiptId = `${ORDER_LOAD_TEST_PREFIX}RCV-${String(receiptNumber).padStart(3, "0")}`;
+      let totalCost = 0;
+      let totalWeight = 0;
+
+      RECEIVING_LOAD_TEST_CATALOG.forEach((product, itemIndex) => {
+        const weight = Number((1 + ((receiptIndex * 3 + itemIndex * 5) % 16) * 0.125).toFixed(3));
+        const rawAmount = Number((weight * product.unitCost + ((receiptIndex + itemIndex) % 4) * 0.25).toFixed(2));
+        const amount = floorPorkReceiptLineAmount_(rawAmount);
+        totalCost += amount;
+        totalWeight += weight;
+        receiptItems.push(objectToSheetRow_("PorkReceiptItems", {
+          receiptId,
+          productId: product.id,
+          name: product.name,
+          amount,
+          weight,
+          unitCost: product.unitCost,
+          customItem: false,
+        }));
+      });
+
+      const minute = String(dateReceiptIndex).padStart(2, "0");
+      const receivedAt = `${dateKey}T01:${minute}:00.000Z`;
+      receipts.push(objectToSheetRow_("PorkReceipts", {
+        receiptId,
+        clientRequestId: `${ORDER_LOAD_TEST_PREFIX}RCV-REQ-${String(receiptNumber).padStart(3, "0")}`,
+        receivedAt,
+        sourceName: `ฟาร์มทดสอบประสิทธิภาพ ${String((receiptIndex % 4) + 1).padStart(2, "0")}`,
+        receiverId: "S001",
+        receiverName: "Admin",
+        totalCost,
+        totalWeight: Number(totalWeight.toFixed(3)),
+        note: ORDER_LOAD_TEST_PREFIX,
+        createdAt: receivedAt,
+        updatedAt: receivedAt,
+      }));
+      receiptIndex += 1;
+    }
+  });
+
+  if (receipts.length !== RECEIVING_LOAD_TEST_RECEIPT_COUNT || receiptItems.length !== RECEIVING_LOAD_TEST_ITEM_COUNT) {
+    throw apiError_("PERF_FIXTURE_BUILD_FAILED", "Receiving load-test fixture counts are invalid.");
+  }
+  return { receipts, receiptItems };
+}
+
+function objectToSheetRow_(sheetName, record) {
+  return SHEETS[sheetName].map((header) => record[header] ?? "");
+}
+
+function appendOrderLoadTestRows_(sheetName, sheet, rows) {
+  if (!rows.length) return;
+  const headers = SHEETS[sheetName];
+  sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, headers.length).setValues(rows);
+  invalidateSheetCache_(sheetName);
+}
+
+function readOrderLoadTestFixture_(sheets) {
+  return {
+    customers: readOrderLoadTestRows_(sheets.Customers, "Customers", "id"),
+    orders: readOrderLoadTestRows_(sheets.Orders, "Orders", "orderId"),
+    orderItems: readOrderLoadTestRows_(sheets.OrderItems, "OrderItems", "orderId"),
+  };
+}
+
+function readReceivingLoadTestFixture_(sheets) {
+  return {
+    receipts: readOrderLoadTestRows_(sheets.PorkReceipts, "PorkReceipts", "receiptId"),
+    receiptItems: readOrderLoadTestRows_(sheets.PorkReceiptItems, "PorkReceiptItems", "receiptId"),
+  };
+}
+
+function readOrderLoadTestRows_(sheet, sheetName, keyName) {
+  const headers = SHEETS[sheetName];
+  const keyIndex = headers.indexOf(keyName);
+  const values = sheet.getDataRange().getValues();
+  return values.slice(1)
+    .filter((row) => String(row[keyIndex] || "").startsWith(ORDER_LOAD_TEST_PREFIX))
+    .map((row) => row.slice(0, headers.length));
+}
+
+function verifyOrderLoadTestDataOnSheets_(sheets) {
+  const fixture = readOrderLoadTestFixture_(sheets);
+  if (
+    fixture.customers.length !== ORDER_LOAD_TEST_CUSTOMER_COUNT ||
+    fixture.orders.length !== ORDER_LOAD_TEST_ORDER_COUNT ||
+    fixture.orderItems.length !== ORDER_LOAD_TEST_ITEM_COUNT
+  ) {
+    throw apiError_("PERF_FIXTURE_INCOMPLETE", "Order load-test fixture is missing or partial.");
+  }
+
+  const orderHeaders = SHEETS.Orders;
+  const createdAtIndex = orderHeaders.indexOf("createdAt");
+  const dateCounts = fixture.orders.reduce((counts, row) => {
+    const dateKey = String(row[createdAtIndex] || "").slice(0, 10);
+    counts[dateKey] = Number(counts[dateKey] || 0) + 1;
+    return counts;
+  }, {});
+  const dateKeys = Object.keys(dateCounts).sort();
+  const dateDistribution = dateKeys.map((dateKey) => ({ dateKey, count: dateCounts[dateKey] }));
+  const distributionIsValid = dateKeys.length === 15 && dateDistribution.every((bucket, index) =>
+    bucket.count === (index < 5 ? 34 : 33)
+  );
+  const datesAreConsecutive = dateKeys.every((dateKey, index) => {
+    if (index === 0) return /^\d{4}-\d{2}-\d{2}$/.test(dateKey);
+    return new Date(`${dateKey}T00:00:00.000Z`).getTime() -
+      new Date(`${dateKeys[index - 1]}T00:00:00.000Z`).getTime() === 24 * 60 * 60 * 1000;
+  });
+  if (!distributionIsValid || !datesAreConsecutive) {
+    throw apiError_("PERF_FIXTURE_DATE_DISTRIBUTION_INVALID", "Order load-test date distribution is invalid.");
+  }
+
+  const expectedFixture = buildOrderLoadTestFixture_(dateKeys);
+  const fingerprint = fingerprintOrderLoadTestFixture_(fixture);
+  const deterministicFingerprint = fingerprintOrderLoadTestFixture_(expectedFixture);
+  if (fingerprint !== deterministicFingerprint) {
+    throw apiError_("PERF_FIXTURE_INTEGRITY_MISMATCH", "Order load-test fixture differs from its deterministic definition.");
+  }
+
+  const orderIdIndex = SHEETS.OrderItems.indexOf("orderId");
+  const itemCounts = fixture.orderItems.reduce((counts, row) => {
+    const orderId = String(row[orderIdIndex] || "");
+    counts[orderId] = Number(counts[orderId] || 0) + 1;
+    return counts;
+  }, {});
+  const itemCountValues = Object.values(itemCounts);
+  const countOrderValues = (header) => {
+    const index = SHEETS.Orders.indexOf(header);
+    return fixture.orders.reduce((counts, row) => {
+      const value = String(row[index] || "");
+      counts[value] = Number(counts[value] || 0) + 1;
+      return counts;
+    }, {});
+  };
+  return {
+    fixturePrefix: ORDER_LOAD_TEST_PREFIX,
+    changed: false,
+    customers: fixture.customers.length,
+    orders: fixture.orders.length,
+    orderItems: fixture.orderItems.length,
+    categories: ORDER_LOAD_TEST_CATEGORIES.length,
+    dateBuckets: dateDistribution.length,
+    dateDistribution,
+    firstDateKey: dateKeys[0],
+    lastDateKey: dateKeys[dateKeys.length - 1],
+    fingerprintAlgorithm: "SHA-256",
+    fingerprint,
+    deterministicFingerprint,
+    statusDistribution: {
+      payment: countOrderValues("paymentStatus"),
+      delivery: countOrderValues("deliveryStatus"),
+      order: countOrderValues("orderStatus"),
+    },
+    integrity: {
+      deterministic: true,
+      minItemsPerOrder: Math.min(...itemCountValues),
+      maxItemsPerOrder: Math.max(...itemCountValues),
+      averageItemsPerOrder: fixture.orderItems.length / fixture.orders.length,
+    },
+  };
+}
+
+function verifyReceivingLoadTestDataOnSheets_(sheets) {
+  const fixture = readReceivingLoadTestFixture_(sheets);
+  if (
+    fixture.receipts.length !== RECEIVING_LOAD_TEST_RECEIPT_COUNT ||
+    fixture.receiptItems.length !== RECEIVING_LOAD_TEST_ITEM_COUNT
+  ) {
+    throw apiError_("PERF_FIXTURE_INCOMPLETE", "Receiving load-test fixture is missing or partial.");
+  }
+
+  const receiptHeaders = SHEETS.PorkReceipts;
+  const receivedAtIndex = receiptHeaders.indexOf("receivedAt");
+  const dateCounts = fixture.receipts.reduce((counts, row) => {
+    const dateKey = String(row[receivedAtIndex] || "").slice(0, 10);
+    counts[dateKey] = Number(counts[dateKey] || 0) + 1;
+    return counts;
+  }, {});
+  const dateKeys = Object.keys(dateCounts).sort();
+  const dateDistribution = dateKeys.map((dateKey) => ({ dateKey, count: dateCounts[dateKey] }));
+  const distributionIsValid = dateKeys.length === 15 && dateDistribution.every((bucket, index) =>
+    bucket.count === (index < 10 ? 7 : 6)
+  );
+  const datesAreConsecutive = dateKeys.every((dateKey, index) => {
+    if (index === 0) return /^\d{4}-\d{2}-\d{2}$/.test(dateKey);
+    return new Date(`${dateKey}T00:00:00.000Z`).getTime() -
+      new Date(`${dateKeys[index - 1]}T00:00:00.000Z`).getTime() === 24 * 60 * 60 * 1000;
+  });
+  if (!distributionIsValid || !datesAreConsecutive) {
+    throw apiError_("PERF_FIXTURE_DATE_DISTRIBUTION_INVALID", "Receiving load-test date distribution is invalid.");
+  }
+
+  const expectedFixture = buildReceivingLoadTestFixture_(dateKeys);
+  const fingerprint = fingerprintReceivingLoadTestFixture_(fixture);
+  const deterministicFingerprint = fingerprintReceivingLoadTestFixture_(expectedFixture);
+  if (fingerprint !== deterministicFingerprint) {
+    throw apiError_("PERF_FIXTURE_INTEGRITY_MISMATCH", "Receiving load-test fixture differs from its deterministic definition.");
+  }
+
+  const itemReceiptIdIndex = SHEETS.PorkReceiptItems.indexOf("receiptId");
+  const itemCounts = fixture.receiptItems.reduce((counts, row) => {
+    const receiptId = String(row[itemReceiptIdIndex] || "");
+    counts[receiptId] = Number(counts[receiptId] || 0) + 1;
+    return counts;
+  }, {});
+  const itemCountValues = Object.values(itemCounts);
+  const receiptsById = fixture.receipts.reduce((record, row) => {
+    record[String(row[0] || "")] = row;
+    return record;
+  }, {});
+  const amountIndex = SHEETS.PorkReceiptItems.indexOf("amount");
+  const weightIndex = SHEETS.PorkReceiptItems.indexOf("weight");
+  const totalCostIndex = receiptHeaders.indexOf("totalCost");
+  const totalWeightIndex = receiptHeaders.indexOf("totalWeight");
+  const totalsAreValid = Object.keys(receiptsById).every((receiptId) => {
+    const items = fixture.receiptItems.filter((row) => String(row[itemReceiptIdIndex] || "") === receiptId);
+    const rawCost = items.reduce((total, row) => total + Number(row[amountIndex] || 0), 0);
+    const rawWeight = items.reduce((total, row) => total + Number(row[weightIndex] || 0), 0);
+    const receipt = receiptsById[receiptId];
+    return Number(receipt[totalCostIndex]) === rawCost &&
+      items.every((row) => Number.isInteger(Number(row[amountIndex]))) &&
+      Number(receipt[totalWeightIndex]) === Number(rawWeight.toFixed(3));
+  });
+  if (!totalsAreValid || itemCountValues.length !== RECEIVING_LOAD_TEST_RECEIPT_COUNT || itemCountValues.some((count) => count !== 10)) {
+    throw apiError_("PERF_FIXTURE_INTEGRITY_MISMATCH", "Receiving load-test receipt relationships are invalid.");
+  }
+
+  return {
+    fixturePrefix: ORDER_LOAD_TEST_PREFIX,
+    changed: false,
+    receipts: fixture.receipts.length,
+    receiptItems: fixture.receiptItems.length,
+    dateBuckets: dateDistribution.length,
+    dateDistribution,
+    firstDateKey: dateKeys[0],
+    lastDateKey: dateKeys[dateKeys.length - 1],
+    fingerprintAlgorithm: "SHA-256",
+    fingerprint,
+    deterministicFingerprint,
+    integrity: {
+      deterministic: true,
+      itemsPerReceipt: 10,
+      lineAmountsRoundedDown: true,
+    },
+  };
+}
+
+function fingerprintOrderLoadTestFixture_(fixture) {
+  const customers = fixture.customers.slice().sort((left, right) => String(left[0]).localeCompare(String(right[0])));
+  const orders = fixture.orders.slice().sort((left, right) => String(left[0]).localeCompare(String(right[0])));
+  const orderItems = fixture.orderItems.slice().sort((left, right) => {
+    const byOrder = String(left[0]).localeCompare(String(right[0]));
+    return byOrder || String(left[1]).localeCompare(String(right[1]));
+  });
+  return sha256OrderLoadTestValues_([
+    ["Customers", ...customers],
+    ["Orders", ...orders],
+    ["OrderItems", ...orderItems],
+  ]);
+}
+
+function fingerprintReceivingLoadTestFixture_(fixture) {
+  const receipts = fixture.receipts.slice().sort((left, right) => String(left[0]).localeCompare(String(right[0])));
+  const receiptItems = fixture.receiptItems.slice().sort((left, right) => {
+    const byReceipt = String(left[0]).localeCompare(String(right[0]));
+    return byReceipt || String(left[1]).localeCompare(String(right[1]));
+  });
+  return sha256OrderLoadTestValues_([
+    ["PorkReceipts", ...receipts],
+    ["PorkReceiptItems", ...receiptItems],
+  ]);
+}
+
+function sha256OrderLoadTestValues_(values) {
+  const canonical = values.map((group) => group.map((row) => {
+    if (!Array.isArray(row)) return String(row);
+    return row.map((value) => {
+      if (value instanceof Date) return { type: "date", value: value.toISOString() };
+      if (typeof value === "number") return { type: "number", value: String(value) };
+      if (typeof value === "boolean") return { type: "boolean", value: value ? "true" : "false" };
+      return { type: "string", value: String(value ?? "") };
+    });
+  }));
+  const digest = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    JSON.stringify(canonical),
+    Utilities.Charset.UTF_8
+  );
+  return digest.map((byte) => (byte < 0 ? byte + 256 : byte).toString(16).padStart(2, "0")).join("");
+}
+
+function deleteOrderLoadTestRows_(sheetName, sheet, keyName) {
+  const headers = SHEETS[sheetName];
+  const keyIndex = headers.indexOf(keyName);
+  const values = sheet.getDataRange().getValues();
+  const rowNumbers = values.reduce((matches, row, index) => {
+    if (index > 0 && String(row[keyIndex] || "").startsWith(ORDER_LOAD_TEST_PREFIX)) matches.push(index + 1);
+    return matches;
+  }, []);
+  deleteRowGroups_(sheet, rowNumbers);
+  if (rowNumbers.length) invalidateSheetCache_(sheetName);
+  return rowNumbers.length;
 }
 
 function deactivateRetiredProducts() {
@@ -611,14 +1413,29 @@ function handleRequest_(event) {
 
 function dispatchAction_(action, payload) {
   if (!API_ACTIONS[action]) throw apiError_("UNKNOWN_ACTION", "Unknown action.");
+  if ([
+    "createOrder",
+    "updateOrder",
+    "updateOrderStatus",
+    "recordOrderPayment",
+    "deleteOrder",
+    "mergeCustomerBills",
+    "updateMergedBillStatus",
+  ].includes(action)) {
+    assertOrderPaymentsSchemaAvailable_();
+  }
   if (action === "getLoginSellers") return getLoginSellers_();
   if (action === "loginSeller") return loginSeller_(payload);
   if (action === "getInitialData") return getInitialData_();
   if (action === "getSellers") return getSellers_(payload);
-  if (action === "createOrder") return createOrder_(payload.order);
-  if (action === "updateOrder") return updateOrder_(payload.order);
+  if (action === "createOrder") return createOrder_(payload.order, payload.actor);
+  if (action === "updateOrder") return updateOrder_(payload.order, payload.actor);
   if (action === "updateOrderStatus") return updateOrderStatus_(payload);
+  if (action === "recordOrderPayment") return recordOrderPayment_(payload);
   if (action === "deleteOrder") return deleteOrder_(payload);
+  if (action === "mergeCustomerBills") return mergeCustomerBills_(payload);
+  if (action === "updateMergedBillStatus") return updateMergedBillStatus_(payload);
+  if (action === "cancelMergedBill") return cancelMergedBill_(payload);
   if (action === "getPorkReceipts") return getPorkReceipts_(payload);
   if (action === "createPorkReceipt") return createPorkReceipt_(payload);
   if (action === "updatePorkReceipt") return updatePorkReceipt_(payload);
@@ -747,52 +1564,224 @@ function getInitialData_(spreadsheet, sellerRows) {
   }, {});
 
   const orders = readObjectsFromSpreadsheet_(database, "Orders")
-    .map((order) => ({
-      ...order,
-      items: itemsByOrderId[String(order.orderId || "")] || [],
-    }))
+    .map((order) => toPublicOrder_(order, itemsByOrderId[String(order.orderId || "")] || []))
     .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
 
-  return { ok: true, sellers, customers, products, orders };
+  const mergedBillData = readMergedBillsForInitialData_(database);
+  return {
+    ok: true,
+    sellers,
+    customers,
+    products,
+    orders,
+    orderPaymentsMigrationRequired: !orderPaymentSheetsHaveExpectedHeaders_(database),
+    ...mergedBillData,
+  };
 }
 
-function createOrder_(order) {
+function toPublicOrder_(order, items) {
+  const result = { ...order, items: items || [] };
+  if (!orderHasPaymentAggregates_(order)) {
+    delete result.cashReceived;
+    delete result.changeAmount;
+    delete result.outstandingAmount;
+    return result;
+  }
+  result.cashReceived = Number(order.cashReceived || 0);
+  result.changeAmount = Number(order.changeAmount || 0);
+  result.outstandingAmount = Number(order.outstandingAmount || 0);
+  return result;
+}
+
+function readMergedBillsForInitialData_(spreadsheet) {
+  const billSheet = spreadsheet.getSheetByName("MergedBills");
+  const lineSheet = spreadsheet.getSheetByName("MergedBillLines");
+  if (!billSheet && !lineSheet) {
+    return { mergedBills: [], mergedBillsMigrationRequired: true };
+  }
+  if (!billSheet || !lineSheet || !mergedBillSheetsHaveReadableHeaders_(billSheet, lineSheet)) {
+    return { mergedBills: [], mergedBillsMigrationRequired: true };
+  }
+
+  const linesByBillId = readObjectsFromSheet_(lineSheet).reduce((records, line) => {
+    const mergedBillId = String(line.mergedBillId || "");
+    if (!mergedBillId) return records;
+    if (!records[mergedBillId]) records[mergedBillId] = [];
+    records[mergedBillId].push(toPublicMergedBillLine_(line));
+    return records;
+  }, {});
+  const mergedBills = readObjectsFromSheet_(billSheet)
+    .map((bill) => toPublicMergedBill_(bill, linesByBillId[String(bill.mergedBillId || "")] || []))
+    .sort((left, right) => String(right.createdAt || "").localeCompare(String(left.createdAt || "")));
+  return { mergedBills, mergedBillsMigrationRequired: false };
+}
+
+function toPublicMergedBillLine_(line) {
+  const sourceTotal = Number(line.sourceTotal || 0);
+  const hasOutstanding = line.sourceOutstanding !== "" && line.sourceOutstanding !== null && line.sourceOutstanding !== undefined;
+  return {
+    sourceOrderId: String(line.sourceOrderId || ""),
+    sourceOrderDate: String(line.sourceOrderDate || ""),
+    sourceTotal,
+    sourceOutstanding: hasOutstanding ? Number(line.sourceOutstanding || 0) : sourceTotal,
+    sourceUpdatedAt: String(line.sourceUpdatedAt || ""),
+    sortOrder: Number(line.sortOrder || 0),
+  };
+}
+
+function toPublicMergedBill_(bill, lines) {
+  return {
+    mergedBillId: String(bill.mergedBillId || ""),
+    clientRequestId: String(bill.clientRequestId || ""),
+    customerId: String(bill.customerId || ""),
+    customerName: String(bill.customerName || "-"),
+    total: Number(bill.total || 0),
+    paymentStatus: String(bill.paymentStatus || "unpaid"),
+    status: String(bill.status || "active"),
+    createdById: String(bill.createdById || ""),
+    createdBy: String(bill.createdBy || ""),
+    createdAt: String(bill.createdAt || ""),
+    updatedAt: String(bill.updatedAt || ""),
+    lines: (lines || []).slice().sort((left, right) => Number(left.sortOrder) - Number(right.sortOrder)),
+  };
+}
+
+function createOrder_(order, actorInput) {
   return withScriptLock_(() => {
     const spreadsheet = getSpreadsheet_();
     const ordersSheet = getSheetFromSpreadsheet_(spreadsheet, "Orders");
     const orderItemsSheet = getSheetFromSpreadsheet_(spreadsheet, "OrderItems");
     const validated = validateOrder_(order, false);
+    const actor = assertPaymentActor_(actorInput);
     ensureSheetHeaders_("Orders", ordersSheet);
     ensureSheetHeaders_("OrderItems", orderItemsSheet);
     const existingOrder = findOrderByClientRequestId_(ordersSheet, validated.clientRequestId);
     if (existingOrder) {
+      const requestedItems = normalizeOrderItemsFromCatalog_(validated.items);
+      const requestedTotal = sumOrderAmounts_(requestedItems.map((item) => item.amount));
+      const requestedCash = validated.cashReceivedProvided
+        ? validated.cashReceived
+        : (validated.paymentStatus === "paid" ? requestedTotal : 0);
+      const existingItems = readOrderItemsByOrderId_(existingOrder.orderId);
+      const paymentsByRequest = readObjects_("OrderPayments").filter((payment) =>
+        String(payment.clientRequestId || "") === validated.clientRequestId
+      );
+      const existingCreatePayment = paymentsByRequest.find((payment) =>
+        String(payment.sourceType || "") === "order_create" &&
+        String(payment.orderId || "") === String(existingOrder.orderId || "")
+      );
+      const expectedPayment = calculatePaymentAmounts_(requestedTotal, 0, 0, requestedCash);
+      const existingPaymentState = getOrderPaymentState_(existingOrder);
+      if (
+        Number(existingOrder.total || 0) !== requestedTotal ||
+        String(existingOrder.customerId || "") !== String(validated.customerId || "") ||
+        paymentsByRequest.some((payment) => payment !== existingCreatePayment) ||
+        existingPaymentState.cashReceived !== expectedPayment.cashReceived ||
+        existingPaymentState.changeAmount !== expectedPayment.changeAmount ||
+        existingPaymentState.outstandingAmount !== expectedPayment.outstandingAmount ||
+        (existingItems.length > 0 && !orderItemsMatch_(existingItems, requestedItems)) ||
+        (existingCreatePayment && Number(existingCreatePayment.receivedAmount || 0) !== requestedCash)
+      ) {
+        throw apiError_("CREATE_REQUEST_CONFLICT", "Order request ID is already used with different order data.");
+      }
+      if (existingItems.length === 0 && requestedItems.length > 0) {
+        appendOrderItems_(existingOrder.orderId, requestedItems, orderItemsSheet);
+      }
+      let repairedPayment = existingCreatePayment ? toPublicOrderPayment_(existingCreatePayment) : null;
+      if (requestedCash > 0 && !existingCreatePayment) {
+        repairedPayment = appendOrderPaymentLocked_({
+          clientRequestId: validated.clientRequestId,
+          orderId: existingOrder.orderId,
+          receivedAmount: requestedCash,
+          appliedAmount: expectedPayment.appliedAmount,
+          changeAmount: expectedPayment.paymentChangeAmount,
+          actor,
+          sourceType: "order_create",
+          sourceId: existingOrder.orderId,
+          createdAt: existingOrder.updatedAt || existingOrder.createdAt,
+        });
+      }
       return {
         ok: true,
         entityType: "order",
         orderId: existingOrder.orderId,
         updatedAt: existingOrder.updatedAt,
+        order: toPublicOrder_(existingOrder, existingItems.length > 0 ? existingItems : requestedItems),
+        payment: repairedPayment,
         deduplicated: true,
       };
     }
     const orderId = generateOrderIdFromSheet_(validated.createdAt || new Date().toISOString(), ordersSheet);
-    return appendNewOrderLocked_({ ...validated, orderId }, ordersSheet, orderItemsSheet);
+    return appendNewOrderLocked_({ ...validated, orderId }, ordersSheet, orderItemsSheet, actor);
   });
 }
 
-function updateOrder_(order) {
+function orderItemsMatch_(leftItems, rightItems) {
+  if (!Array.isArray(leftItems) || !Array.isArray(rightItems) || leftItems.length !== rightItems.length) return false;
+  return leftItems.every((left, index) => {
+    const right = rightItems[index] || {};
+    return String(left.productId || "") === String(right.productId || "") &&
+      String(left.name || "") === String(right.name || "") &&
+      Number(left.amount || 0) === Number(right.amount || 0) &&
+      Number(left.weight || 0) === Number(right.weight || 0) &&
+      Number(left.price || 0) === Number(right.price || 0);
+  });
+}
+
+function updateOrder_(order, actor) {
   return withScriptLock_(() => {
     const validated = validateOrder_(order, true);
-    return saveOrderWithItemsLocked_(validated, validated.expectedUpdatedAt);
+    const mergedLink = getActiveMergedBillLinkForOrder_(validated.orderId);
+    assertMergedSourceUpdateAllowed_(
+      mergedLink,
+      actor,
+      validated.paymentStatus,
+      validated.orderStatus,
+      validated.deliveryStatus,
+      validated.customerId
+    );
+    const result = saveOrderWithItemsLocked_(validated, validated.expectedUpdatedAt, { mergedLink, actor });
+    if (!mergedLink) return result;
+    const mergedBill = syncMergedBillAfterSourceOrderUpdate_(
+      mergedLink,
+      result.total,
+      result.updatedAt,
+      result.outstandingAmount === undefined ? result.total : result.outstandingAmount
+    );
+    return { ...result, mergedBill };
   });
 }
 
-function saveOrderWithItemsLocked_(order, expectedUpdatedAt) {
+function saveOrderWithItemsLocked_(order, expectedUpdatedAt, options) {
   const normalizedItems = normalizeOrderItemsFromCatalog_(order.items);
-  const calculatedTotal = ceilOrderTotal_(
-    normalizedItems.reduce((sum, item) => sum + item.amount, 0)
-  );
+  const calculatedTotal = sumOrderAmounts_(normalizedItems.map((item) => item.amount));
   const existingOrder = readObjects_("Orders").find((row) => String(row.orderId) === String(order.orderId)) || {};
   assertVersion_(existingOrder, expectedUpdatedAt);
+  const currentPayment = getOrderPaymentState_(existingOrder);
+  const enforcePayments = Boolean(options);
+  if (enforcePayments && currentPayment.appliedAmount > 0 && currentPayment.outstandingAmount === 0 && calculatedTotal !== Number(existingOrder.total || 0)) {
+    throw apiError_("ORDER_HAS_PAYMENTS", "A fully paid order total cannot be changed.");
+  }
+  if (enforcePayments && calculatedTotal < currentPayment.appliedAmount) {
+    throw apiError_("ORDER_TOTAL_BELOW_APPLIED_PAYMENT", "Order total cannot be lower than the applied payment amount.");
+  }
+  const outstandingAmount = enforcePayments
+    ? calculatedTotal - currentPayment.appliedAmount
+    : currentPayment.outstandingAmount;
+  const paymentStatus = enforcePayments
+    ? (outstandingAmount === 0 ? "paid" : "unpaid")
+    : order.paymentStatus;
+  if (enforcePayments && order.paymentStatus !== paymentStatus) {
+    throw apiError_("PAYMENT_STATUS_DERIVED", "Payment status is calculated from the outstanding amount.");
+  }
+  if (enforcePayments) assertMergedSourceUpdateAllowed_(
+    options && options.mergedLink,
+    options && options.actor,
+    paymentStatus,
+    order.orderStatus,
+    order.deliveryStatus,
+    order.customerId
+  );
   const now = new Date().toISOString();
   const orderRow = {
     orderId: order.orderId,
@@ -808,55 +1797,357 @@ function saveOrderWithItemsLocked_(order, expectedUpdatedAt) {
     ),
     phone: order.phone ?? existingOrder.phone ?? "",
     total: calculatedTotal,
-    paymentStatus: order.paymentStatus ?? existingOrder.paymentStatus ?? "",
+    paymentStatus,
     deliveryStatus: order.deliveryStatus ?? existingOrder.deliveryStatus ?? "",
     orderStatus: order.orderStatus ?? existingOrder.orderStatus ?? "",
     deliveryAddress: order.deliveryAddress ?? existingOrder.deliveryAddress ?? "",
     note: order.note ?? existingOrder.note ?? "",
     createdAt: existingOrder.createdAt || order.createdAt || now,
     updatedAt: now,
+    cashReceived: currentPayment.cashReceived,
+    changeAmount: currentPayment.changeAmount,
+    outstandingAmount,
   };
   upsertRow_("Orders", "orderId", orderRow);
   replaceOrderItems_(order.orderId, normalizedItems);
-  return { ok: true, entityType: "order", orderId: order.orderId, updatedAt: now };
+  return {
+    ok: true,
+    entityType: "order",
+    orderId: order.orderId,
+    total: calculatedTotal,
+    updatedAt: now,
+    cashReceived: currentPayment.cashReceived,
+    changeAmount: currentPayment.changeAmount,
+    outstandingAmount,
+    order: toPublicOrder_(orderRow, normalizedItems),
+  };
 }
 
-function appendNewOrderLocked_(order, ordersSheet, orderItemsSheet) {
+function appendNewOrderLocked_(order, ordersSheet, orderItemsSheet, actor) {
   const normalizedItems = normalizeOrderItemsFromCatalog_(order.items);
-  const calculatedTotal = ceilOrderTotal_(
-    normalizedItems.reduce((sum, item) => sum + item.amount, 0)
-  );
+  const calculatedTotal = sumOrderAmounts_(normalizedItems.map((item) => item.amount));
   const now = new Date().toISOString();
+  const receivedAmount = order.cashReceivedProvided
+    ? order.cashReceived
+    : (order.paymentStatus === "paid" ? calculatedTotal : 0);
+  const payment = calculatePaymentAmounts_(calculatedTotal, 0, 0, receivedAmount);
+  const effectiveActor = actor || { id: order.sellerId, name: order.seller || "" };
   const orderRow = {
     orderId: order.orderId,
     clientRequestId: order.clientRequestId,
     time: order.time ?? "",
-    sellerId: order.sellerId,
-    seller: order.seller ?? "",
+    sellerId: effectiveActor.id,
+    seller: effectiveActor.name,
     customerId: order.customerId,
     customerName: resolveCustomerName_(order.customerId, order.customerName, ""),
     phone: order.phone ?? "",
     total: calculatedTotal,
-    paymentStatus: order.paymentStatus ?? "",
+    paymentStatus: payment.outstandingAmount === 0 ? "paid" : "unpaid",
     deliveryStatus: order.deliveryStatus ?? "",
     orderStatus: order.orderStatus ?? "",
     deliveryAddress: order.deliveryAddress ?? "",
     note: order.note ?? "",
     createdAt: order.createdAt || now,
     updatedAt: now,
+    cashReceived: payment.cashReceived,
+    changeAmount: payment.changeAmount,
+    outstandingAmount: payment.outstandingAmount,
   };
 
   const targetOrdersSheet = ordersSheet || getSheet_("Orders");
   appendObject_(targetOrdersSheet, SHEETS.Orders, orderRow, "Orders");
   appendOrderItems_(order.orderId, normalizedItems, orderItemsSheet);
-  return { ok: true, entityType: "order", orderId: order.orderId, updatedAt: now };
+  const paymentRecord = receivedAmount > 0 && actor
+    ? appendOrderPaymentLocked_({
+      clientRequestId: order.clientRequestId,
+      orderId: order.orderId,
+      receivedAmount,
+      appliedAmount: payment.appliedAmount,
+      changeAmount: payment.paymentChangeAmount,
+      actor,
+      sourceType: "order_create",
+      sourceId: order.orderId,
+      createdAt: now,
+    })
+    : null;
+  return {
+    ok: true,
+    entityType: "order",
+    orderId: order.orderId,
+    updatedAt: now,
+    order: toPublicOrder_(orderRow, normalizedItems),
+    payment: paymentRecord,
+  };
 }
 
-function ceilOrderTotal_(value) {
-  const total = Number(value);
-  if (!Number.isFinite(total)) throw apiError_("INVALID_NUMBER", "Invalid order total.");
-  const tolerance = Number.EPSILON * Math.max(1, Math.abs(total)) * 8;
-  return Math.ceil(total - tolerance);
+function roundOrderLineAmount_(value) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount < 0) throw apiError_("INVALID_NUMBER", "Invalid order item amount.");
+  const tolerance = Number.EPSILON * Math.max(1, Math.abs(amount)) * 8;
+  return Math.floor(amount + 0.5 + tolerance);
+}
+
+function sumOrderAmounts_(values) {
+  return (values || []).reduce((total, value) => {
+    const amount = Number(value);
+    if (!Number.isFinite(amount) || amount < 0) throw apiError_("INVALID_NUMBER", "Invalid order amount.");
+    return total + amount;
+  }, 0);
+}
+
+function recordOrderPayment_(payload) {
+  return withScriptLock_(() => {
+    assertOrderPaymentsSchemaAvailable_();
+    const actor = assertPaymentActor_(payload && payload.actor);
+    const orderId = validateId_(payload && payload.orderId, "orderId");
+    const clientRequestId = validateClientRequestId_(payload && payload.clientRequestId);
+    const receivedAmount = validateWholeMoney_(payload && payload.receivedAmount, "receivedAmount", false);
+    const existingPayment = readObjects_("OrderPayments").find((payment) =>
+      String(payment.clientRequestId || "") === clientRequestId
+    );
+    if (existingPayment) {
+      if (
+        String(existingPayment.orderId || "") !== orderId ||
+        Number(existingPayment.receivedAmount || 0) !== receivedAmount ||
+        String(existingPayment.sourceType || "") !== "order_payment"
+      ) {
+        throw apiError_("PAYMENT_REQUEST_CONFLICT", "Payment request ID is already used by another order.");
+      }
+      const existingOrder = readObjects_("Orders").find((order) => String(order.orderId || "") === orderId);
+      if (!existingOrder) throw apiError_("ORDER_NOT_FOUND", "Order not found.");
+      const reconciled = reconcilePendingOrderPaymentLocked_(
+        existingPayment,
+        existingOrder,
+        payload && payload.expectedUpdatedAt
+      );
+      return {
+        ok: true,
+        entityType: "orderPayment",
+        id: String(existingPayment.paymentId || ""),
+        order: toPublicOrder_(reconciled.order, readOrderItemsByOrderId_(orderId)),
+        payment: reconciled.payment,
+        deduplicated: true,
+      };
+    }
+
+    const order = readObjects_("Orders").find((row) => String(row.orderId || "") === orderId);
+    if (!order) throw apiError_("ORDER_NOT_FOUND", "Order not found.");
+    assertPaymentVersion_(order, payload && payload.expectedUpdatedAt);
+    if (getActiveMergedBillLinkForOrder_(orderId)) {
+      throw apiError_("PAYMENT_CONTROLLED_BY_MERGED_BILL", "Payment for this order is controlled by an active merged bill.");
+    }
+    const pendingForOrder = readObjects_("OrderPayments").find((payment) =>
+      String(payment.orderId || "") === orderId && String(payment.status || "active") === "pending"
+    );
+    if (pendingForOrder) {
+      throw apiError_("ORDER_CONFLICT", "A previous payment for this order must be retried first.");
+    }
+
+    const current = getOrderPaymentState_(order);
+    if (current.outstandingAmount <= 0) {
+      throw apiError_("ORDER_HAS_PAYMENTS", "This order is already fully paid.");
+    }
+    const payment = calculatePaymentAmounts_(
+      Number(order.total || 0),
+      current.cashReceived,
+      current.changeAmount,
+      receivedAmount
+    );
+    const now = new Date().toISOString();
+    const paymentStatus = payment.outstandingAmount === 0 ? "paid" : "unpaid";
+    const orderStatus = getOrderStatusFromFields_(paymentStatus, order.deliveryStatus);
+    const paymentRecord = appendOrderPaymentLocked_({
+      clientRequestId,
+      orderId,
+      receivedAmount,
+      appliedAmount: payment.appliedAmount,
+      changeAmount: payment.paymentChangeAmount,
+      actor,
+      sourceType: "order_payment",
+      sourceId: orderId,
+      createdAt: now,
+      status: "pending",
+    });
+    const reconciled = reconcilePendingOrderPaymentLocked_(
+      paymentRecord,
+      order,
+      payload && payload.expectedUpdatedAt
+    );
+    return {
+      ok: true,
+      entityType: "orderPayment",
+      id: paymentRecord.paymentId,
+      order: toPublicOrder_(reconciled.order, readOrderItemsByOrderId_(orderId)),
+      payment: reconciled.payment,
+    };
+  });
+}
+
+function reconcilePendingOrderPaymentLocked_(paymentInput, order, expectedUpdatedAt) {
+  const payment = { ...paymentInput };
+  const status = String(payment.status || "active");
+  if (status === "active") {
+    return { order, payment: toPublicOrderPayment_(payment) };
+  }
+  if (status !== "pending") {
+    throw apiError_("PAYMENT_REQUEST_CONFLICT", "Payment request is no longer active.");
+  }
+
+  let updatedOrder = order;
+  const paymentTimestamp = String(payment.createdAt || "");
+  if (String(order.updatedAt || "") !== paymentTimestamp) {
+    assertPaymentVersion_(order, expectedUpdatedAt);
+    if (String(payment.sourceType || "") !== "merged_bill" && getActiveMergedBillLinkForOrder_(order.orderId)) {
+      throw apiError_("PAYMENT_CONTROLLED_BY_MERGED_BILL", "Payment for this order is controlled by an active merged bill.");
+    }
+    const current = getOrderPaymentState_(order);
+    if (current.outstandingAmount <= 0) {
+      throw apiError_("PAYMENT_DATA_CONFLICT", "Pending payment does not match the current order balance.");
+    }
+    const next = calculatePaymentAmounts_(
+      Number(order.total || 0),
+      current.cashReceived,
+      current.changeAmount,
+      Number(payment.receivedAmount || 0)
+    );
+    if (
+      next.appliedAmount !== Number(payment.appliedAmount || 0) ||
+      next.paymentChangeAmount !== Number(payment.changeAmount || 0)
+    ) {
+      throw apiError_("PAYMENT_DATA_CONFLICT", "Pending payment does not match the current order balance.");
+    }
+    const paymentStatus = next.outstandingAmount === 0 ? "paid" : "unpaid";
+    updatedOrder = {
+      ...order,
+      orderId: String(order.orderId || payment.orderId || ""),
+      paymentStatus,
+      orderStatus: getOrderStatusFromFields_(paymentStatus, order.deliveryStatus),
+      cashReceived: next.cashReceived,
+      changeAmount: next.changeAmount,
+      outstandingAmount: next.outstandingAmount,
+      updatedAt: paymentTimestamp,
+    };
+    upsertRow_("Orders", "orderId", updatedOrder);
+  } else {
+    getOrderPaymentState_(updatedOrder);
+  }
+
+  const activePayment = setOrderPaymentStatusLocked_(payment, "active", "");
+  return { order: updatedOrder, payment: activePayment };
+}
+
+function calculatePaymentAmounts_(totalValue, cashValue, changeValue, receivedValue) {
+  const total = validateWholeMoney_(totalValue, "total", true);
+  const cashReceived = validateWholeMoney_(cashValue, "cashReceived", true);
+  const changeAmount = validateWholeMoney_(changeValue, "changeAmount", true);
+  const receivedAmount = validateWholeMoney_(receivedValue, "receivedAmount", true);
+  const alreadyApplied = cashReceived - changeAmount;
+  if (alreadyApplied < 0 || alreadyApplied > total) {
+    throw apiError_("PAYMENT_DATA_CONFLICT", "Stored payment totals are inconsistent with the order total.");
+  }
+  const outstandingBefore = total - alreadyApplied;
+  const appliedAmount = Math.min(receivedAmount, outstandingBefore);
+  const paymentChangeAmount = receivedAmount - appliedAmount;
+  return {
+    cashReceived: cashReceived + receivedAmount,
+    changeAmount: changeAmount + paymentChangeAmount,
+    outstandingAmount: outstandingBefore - appliedAmount,
+    appliedAmount,
+    paymentChangeAmount,
+  };
+}
+
+function getOrderPaymentState_(order) {
+  const total = validateWholeMoney_(order && order.total, "total", true);
+  if (!orderHasPaymentAggregates_(order)) {
+    const legacyPaid = String(order && order.paymentStatus || "") === "paid";
+    return {
+      cashReceived: legacyPaid ? total : 0,
+      changeAmount: 0,
+      outstandingAmount: legacyPaid ? 0 : total,
+      appliedAmount: legacyPaid ? total : 0,
+      legacy: true,
+    };
+  }
+  const cashReceived = validateWholeMoney_(order.cashReceived, "cashReceived", true);
+  const changeAmount = validateWholeMoney_(order.changeAmount, "changeAmount", true);
+  const outstandingAmount = validateWholeMoney_(order.outstandingAmount, "outstandingAmount", true);
+  const appliedAmount = cashReceived - changeAmount;
+  if (appliedAmount < 0 || appliedAmount + outstandingAmount !== total) {
+    throw apiError_("PAYMENT_DATA_CONFLICT", "Stored payment totals are inconsistent with the order total.");
+  }
+  return { cashReceived, changeAmount, outstandingAmount, appliedAmount, legacy: false };
+}
+
+function orderHasPaymentAggregates_(order) {
+  return ["cashReceived", "changeAmount", "outstandingAmount"].every((field) =>
+    order && order[field] !== "" && order[field] !== null && order[field] !== undefined
+  );
+}
+
+function appendOrderPaymentLocked_(input) {
+  const sheet = getSheet_("OrderPayments");
+  ensureSheetHeaders_("OrderPayments", sheet);
+  const record = {
+    paymentId: `PMT-${Utilities.getUuid()}`,
+    clientRequestId: input.clientRequestId,
+    orderId: input.orderId,
+    receivedAmount: input.receivedAmount,
+    appliedAmount: input.appliedAmount,
+    changeAmount: input.changeAmount,
+    actorId: input.actor.id,
+    actorName: sanitizeText_(input.actor.name, 120),
+    sourceType: input.sourceType,
+    sourceId: input.sourceId,
+    status: input.status || "active",
+    createdAt: input.createdAt || new Date().toISOString(),
+    voidedAt: "",
+  };
+  appendObject_(sheet, SHEETS.OrderPayments, record, "OrderPayments");
+  return toPublicOrderPayment_(record);
+}
+
+function setOrderPaymentStatusLocked_(payment, status, voidedAt) {
+  const updated = {
+    ...payment,
+    paymentId: String(payment.paymentId || ""),
+    status,
+    voidedAt: voidedAt || "",
+  };
+  upsertRow_("OrderPayments", "paymentId", {
+    paymentId: updated.paymentId,
+    status: updated.status,
+    voidedAt: updated.voidedAt,
+  });
+  return toPublicOrderPayment_(updated);
+}
+
+function toPublicOrderPayment_(payment) {
+  return {
+    paymentId: String(payment.paymentId || ""),
+    orderId: String(payment.orderId || ""),
+    receivedAmount: Number(payment.receivedAmount || 0),
+    appliedAmount: Number(payment.appliedAmount || 0),
+    changeAmount: Number(payment.changeAmount || 0),
+    actorId: String(payment.actorId || ""),
+    actorName: String(payment.actorName || ""),
+    sourceType: String(payment.sourceType || ""),
+    sourceId: String(payment.sourceId || ""),
+    status: String(payment.status || "active"),
+    createdAt: String(payment.createdAt || ""),
+    voidedAt: String(payment.voidedAt || ""),
+  };
+}
+
+function readOrderItemsByOrderId_(orderId) {
+  return readObjects_("OrderItems").filter((item) => String(item.orderId || "") === String(orderId || ""));
+}
+
+function assertPaymentActor_(actor) {
+  const sellers = readObjects_("Sellers");
+  const actorId = assertActiveActorFromRows_(sellers, actor);
+  const seller = sellers.find((row) => String(row.id || "") === actorId);
+  return { id: actorId, name: String(seller.name || ""), role: String(seller.role || "Seller") };
 }
 
 function replaceOrderItems_(orderId, items) {
@@ -896,15 +2187,67 @@ function updateOrderStatus_(payload) {
     const orderId = validateId_(payload.orderId, "orderId");
     const existing = readObjects_("Orders").find((row) => String(row.orderId) === orderId);
     if (!existing) throw apiError_("ORDER_NOT_FOUND", "Order not found.");
+    const mergedLink = getActiveMergedBillLinkForOrder_(orderId);
     assertVersion_(existing, payload.expectedUpdatedAt);
+    const actor = assertPaymentActor_(payload && payload.actor);
+    const payment = getOrderPaymentState_(existing);
+    let nextPayment = payment;
+    let paymentStatus = payment.outstandingAmount === 0 ? "paid" : "unpaid";
+    const requestedPaymentStatus = validateEnum_(payload.paymentStatus, ["paid", "unpaid"], "paymentStatus");
+    if (requestedPaymentStatus !== paymentStatus) {
+      if (requestedPaymentStatus !== "paid" || paymentStatus !== "unpaid") {
+        throw apiError_("PAYMENT_STATUS_DERIVED", "Paid orders cannot be marked unpaid without reversing their payment source.");
+      }
+      if (mergedLink) {
+        throw apiError_("MERGED_BILL_PAYMENT_CONTROLLED", "Payment for this order is controlled by an active merged bill.");
+      }
+      nextPayment = calculatePaymentAmounts_(
+        Number(existing.total || 0),
+        payment.cashReceived,
+        payment.changeAmount,
+        payment.outstandingAmount
+      );
+      paymentStatus = "paid";
+    }
     const updates = {
-      paymentStatus: validateEnum_(payload.paymentStatus, ["paid", "unpaid"], "paymentStatus"),
+      paymentStatus,
       deliveryStatus: validateEnum_(payload.deliveryStatus, ["pickup", "pending", "delivered"], "deliveryStatus"),
       orderStatus: validateEnum_(payload.orderStatus, ["active", "completed", "cancelled"], "orderStatus"),
       updatedAt: new Date().toISOString(),
+      cashReceived: nextPayment.cashReceived,
+      changeAmount: nextPayment.changeAmount,
+      outstandingAmount: nextPayment.outstandingAmount,
     };
+    assertMergedSourceUpdateAllowed_(
+      mergedLink,
+      payload && payload.actor,
+      updates.paymentStatus,
+      updates.orderStatus,
+      updates.deliveryStatus,
+      existing.customerId
+    );
     upsertRow_("Orders", "orderId", { orderId, ...updates });
-    return { ok: true, entityType: "order", orderId, updatedAt: updates.updatedAt };
+    if (requestedPaymentStatus === "paid" && payment.outstandingAmount > 0) {
+      appendOrderPaymentLocked_({
+        clientRequestId: `LEGACY_${orderId}_${String(payload.expectedUpdatedAt || "").replace(/[^0-9]/g, "")}`.slice(0, 100),
+        orderId,
+        receivedAmount: payment.outstandingAmount,
+        appliedAmount: payment.outstandingAmount,
+        changeAmount: 0,
+        actor,
+        sourceType: "legacy_status",
+        sourceId: orderId,
+        createdAt: updates.updatedAt,
+      });
+    }
+    if (!mergedLink) return { ok: true, entityType: "order", orderId, updatedAt: updates.updatedAt };
+    const mergedBill = syncMergedBillAfterSourceOrderUpdate_(
+      mergedLink,
+      Number(existing.total || 0),
+      updates.updatedAt,
+      updates.outstandingAmount
+    );
+    return { ok: true, entityType: "order", orderId, updatedAt: updates.updatedAt, mergedBill };
   });
 }
 
@@ -950,7 +2293,8 @@ function normalizeOrderItemsFromCatalog_(items) {
     }
     const price = validateBoundedNumber_(item.price, "price", 0.01, 1000000);
     const weight = validateBoundedNumber_(item.weight, "weight", 0.001, 100000);
-    const amount = Number((weight * price).toFixed(2));
+    const amount = roundOrderLineAmount_(weight * price);
+    if (amount <= 0) throw apiError_("INVALID_ITEMS", "Rounded order item amount must be at least 1.");
     return {
       productId: item.productId,
       name: isCustomItem
@@ -981,11 +2325,569 @@ function deleteOrder_(payload) {
     const id = validateId_(payload && payload.orderId, "orderId");
     const existing = readObjects_("Orders").find((row) => String(row.orderId) === id);
     if (!existing) throw apiError_("ORDER_NOT_FOUND", "Order not found.");
+    if (getOrderPaymentState_(existing).appliedAmount > 0) {
+      throw apiError_("ORDER_HAS_PAYMENTS", "An order with applied payments cannot be deleted.");
+    }
+    assertOrderIsNotLockedByMergedBill_(id);
     assertVersion_(existing, payload && payload.expectedUpdatedAt);
     const itemsDeleted = deleteRows_("OrderItems", "orderId", id);
     const result = deleteRow_("Orders", "orderId", id);
     return { ...result, entityType: "order", orderId: id, itemsDeleted };
   });
+}
+
+function mergeCustomerBills_(payload) {
+  return withScriptLock_(() => {
+    const actor = assertMergedBillActor_(payload && payload.actor);
+    assertMergedBillsSchemaAvailable_();
+    const clientRequestId = validateClientRequestId_(payload && payload.clientRequestId);
+    const customerId = validateId_(payload && payload.customerId, "customerId");
+    if (customerId === "GENERAL_CUSTOMER") {
+      throw apiError_("MERGE_GENERAL_CUSTOMER_FORBIDDEN", "General customer bills cannot be merged.");
+    }
+    const sourceOrders = Array.isArray(payload && payload.sourceOrders) ? payload.sourceOrders : [];
+    if (sourceOrders.length < 2 || sourceOrders.length > 50) {
+      throw apiError_("INVALID_MERGE_SOURCES", "Select 2-50 unpaid bills to merge.");
+    }
+    const sourceIds = sourceOrders.map((source) => validateId_(source && source.orderId, "sourceOrderId"));
+    if (new Set(sourceIds).size !== sourceIds.length) {
+      throw apiError_("INVALID_MERGE_SOURCES", "A bill may only appear once in a merge.");
+    }
+
+    const existingByRequest = readObjects_("MergedBills").find((bill) =>
+      String(bill.clientRequestId || "") === clientRequestId
+    );
+    if (existingByRequest) {
+      return {
+        ok: true,
+        entityType: "mergedBill",
+        mergedBill: readMergedBillById_(existingByRequest.mergedBillId),
+        deduplicated: true,
+      };
+    }
+
+    const customersById = readObjects_("Customers").reduce((records, customer) => {
+      records[String(customer.id || "")] = customer;
+      return records;
+    }, {});
+    const customer = customersById[customerId];
+    if (!customer || !isActive_(customer)) throw apiError_("CUSTOMER_NOT_FOUND", "Customer not found or inactive.");
+    const ordersById = readObjects_("Orders").reduce((records, order) => {
+      records[String(order.orderId || "")] = order;
+      return records;
+    }, {});
+    const activeSourceIds = getActiveMergedSourceOrderIds_();
+    const selectedOrders = sourceIds.map((orderId, index) => {
+      const order = ordersById[orderId];
+      if (!order) throw apiError_("ORDER_NOT_FOUND", "A selected bill was not found.");
+      if (String(order.customerId || "") !== customerId) {
+        throw apiError_("MERGE_CUSTOMER_MISMATCH", "All selected bills must belong to the same customer.");
+      }
+      const payment = getOrderPaymentState_(order);
+      if (payment.outstandingAmount <= 0 || String(order.paymentStatus || "") !== "unpaid") {
+        throw apiError_("MERGE_ORDER_NOT_UNPAID", "Only unpaid bills can be merged.");
+      }
+      if (activeSourceIds[orderId]) throw apiError_("ORDER_LOCKED_BY_MERGE", "A selected bill is already in an active merged bill.");
+      const expectedUpdatedAt = String(sourceOrders[index] && sourceOrders[index].expectedUpdatedAt || "");
+      assertVersion_(order, expectedUpdatedAt);
+      return { order, payment };
+    });
+
+    const now = new Date().toISOString();
+    const billSheet = getSheet_("MergedBills");
+    const lineSheet = getSheet_("MergedBillLines");
+    const mergedBillId = generateMergedBillIdFromSheet_(now, billSheet);
+    const total = sumOrderAmounts_(selectedOrders.map((selection) => selection.payment.outstandingAmount));
+    const mergedBill = {
+      mergedBillId,
+      clientRequestId,
+      customerId,
+      customerName: sanitizeText_(customer.name, 160),
+      total,
+      paymentStatus: "unpaid",
+      status: "active",
+      createdById: actor.id,
+      createdBy: actor.name,
+      createdAt: now,
+      updatedAt: now,
+    };
+    appendObject_(billSheet, SHEETS.MergedBills, mergedBill, "MergedBills");
+    const lineRows = selectedOrders.map((selection, index) => objectToSheetRow_("MergedBillLines", {
+      mergedBillId,
+      sourceOrderId: selection.order.orderId,
+      sourceOrderDate: String(selection.order.createdAt || selection.order.updatedAt || ""),
+      sourceTotal: Number(selection.order.total || 0),
+      sourceUpdatedAt: String(selection.order.updatedAt || ""),
+      sortOrder: index + 1,
+      sourceOutstanding: selection.payment.outstandingAmount,
+    }));
+    lineSheet.getRange(lineSheet.getLastRow() + 1, 1, lineRows.length, SHEETS.MergedBillLines.length).setValues(lineRows);
+    invalidateSheetCache_("MergedBillLines");
+    return { ok: true, entityType: "mergedBill", mergedBill: toPublicMergedBill_(mergedBill, lineRows.map((row) => rowToObject_(SHEETS.MergedBillLines, row))) };
+  });
+}
+
+function updateMergedBillStatus_(payload) {
+  return withScriptLock_(() => {
+    const actor = assertMergedBillActor_(payload && payload.actor);
+    assertMergedBillsSchemaAvailable_();
+    const mergedBillId = validateId_(payload && payload.mergedBillId, "mergedBillId");
+    const mergedBill = readObjects_("MergedBills").find((bill) => String(bill.mergedBillId || "") === mergedBillId);
+    if (!mergedBill) throw apiError_("MERGED_BILL_NOT_FOUND", "Merged bill not found.");
+    assertVersion_(mergedBill, payload && payload.expectedUpdatedAt);
+    if (String(mergedBill.status || "") !== "active") throw apiError_("MERGED_BILL_INACTIVE", "Merged bill is no longer active.");
+    const paymentStatus = validateEnum_(payload && payload.paymentStatus, ["paid", "unpaid"], "paymentStatus");
+    const currentPaymentStatus = String(mergedBill.paymentStatus || "unpaid");
+    if (paymentStatus === currentPaymentStatus) {
+      throw apiError_("MERGED_BILL_STATUS_UNCHANGED", "Merged bill payment status is already up to date.");
+    }
+    const lines = readObjects_("MergedBillLines").filter((line) => String(line.mergedBillId || "") === mergedBillId);
+    const orders = readObjects_("Orders");
+    const orderPayments = readObjects_("OrderPayments");
+    const now = new Date().toISOString();
+    const sourceSelections = lines.map((line) => {
+      const order = orders.find((item) => String(item.orderId || "") === String(line.sourceOrderId || ""));
+      if (!order) {
+        throw apiError_("MERGE_SOURCE_CHANGED", "A source bill changed. Reload before marking paid.");
+      }
+      const payment = getOrderPaymentState_(order);
+      const hasSourceOutstanding = line.sourceOutstanding !== "" && line.sourceOutstanding !== null && line.sourceOutstanding !== undefined;
+      const sourceOutstanding = hasSourceOutstanding
+        ? Number(line.sourceOutstanding || 0)
+        : Number(line.sourceTotal || 0);
+      const linkedPayments = orderPayments.filter((entry) =>
+        String(entry.orderId || "") === String(order.orderId || "") &&
+        String(entry.sourceType || "") === "merged_bill" &&
+        String(entry.sourceId || "") === mergedBillId &&
+        ["active", "pending", "void_pending"].includes(String(entry.status || "active"))
+      );
+      if (linkedPayments.length > 1) {
+        throw apiError_("PAYMENT_DATA_CONFLICT", "Merged-bill payment ledger is duplicated.");
+      }
+      const linkedPayment = linkedPayments[0] || null;
+      if (paymentStatus === "paid") {
+        const alreadyApplied = linkedPayment && String(linkedPayment.status || "active") === "active";
+        const pendingApplied = linkedPayment && String(linkedPayment.status || "") === "pending" &&
+          String(order.updatedAt || "") === String(linkedPayment.createdAt || "");
+        if (alreadyApplied || pendingApplied) {
+          if (String(order.paymentStatus || "") !== "paid" || payment.outstandingAmount !== 0) {
+            throw apiError_("PAYMENT_DATA_CONFLICT", "Merged-bill payment does not match the source order.");
+          }
+        } else if (
+          String(order.paymentStatus || "") !== "unpaid" ||
+          payment.outstandingAmount !== sourceOutstanding ||
+          String(order.updatedAt || "") !== String(line.sourceUpdatedAt || "")
+        ) {
+          throw apiError_("MERGE_SOURCE_CHANGED", "A source bill changed. Reload before marking paid.");
+        }
+      }
+      if (paymentStatus === "unpaid") {
+        const legacyReversal = !linkedPayment && payment.legacy && String(order.paymentStatus || "") === "paid";
+        const voidWasApplied = linkedPayment && String(linkedPayment.status || "") === "void_pending" &&
+          String(order.updatedAt || "") === String(linkedPayment.voidedAt || "");
+        if (!legacyReversal && (!linkedPayment || (
+          !voidWasApplied &&
+          (String(linkedPayment.status || "active") !== "active" || String(order.paymentStatus || "") !== "paid")
+        ))) {
+          throw apiError_("MERGE_SOURCE_CHANGED", "A source bill changed. Reload before reversing payment.");
+        }
+      }
+      return { line, order, payment, sourceOutstanding, hasSourceOutstanding, linkedPayment };
+    });
+
+    const sourceOrders = sourceSelections.map((selection) => {
+      const line = selection.line;
+      const sourceOrderId = String(line.sourceOrderId || "");
+      const order = selection.order;
+      let updatedOrder = order;
+      if (paymentStatus === "paid" && selection.hasSourceOutstanding) {
+        let linkedPayment = selection.linkedPayment;
+        if (!linkedPayment) {
+          const next = calculatePaymentAmounts_(
+            Number(order.total || 0),
+            selection.payment.cashReceived,
+            selection.payment.changeAmount,
+            selection.sourceOutstanding
+          );
+          linkedPayment = appendOrderPaymentLocked_({
+            clientRequestId: `MBP_${mergedBillId}_${sourceOrderId}`.slice(0, 100),
+            orderId: sourceOrderId,
+            receivedAmount: selection.sourceOutstanding,
+            appliedAmount: next.appliedAmount,
+            changeAmount: next.paymentChangeAmount,
+            actor,
+            sourceType: "merged_bill",
+            sourceId: mergedBillId,
+            createdAt: now,
+            status: "pending",
+          });
+        }
+        updatedOrder = reconcilePendingOrderPaymentLocked_(
+          linkedPayment,
+          order,
+          String(line.sourceUpdatedAt || "")
+        ).order;
+      } else if (paymentStatus === "paid") {
+        const nextPayment = calculatePaymentAmounts_(
+          Number(order.total || 0),
+          selection.payment.cashReceived,
+          selection.payment.changeAmount,
+          selection.sourceOutstanding
+        );
+        const nextPaymentStatus = nextPayment.outstandingAmount === 0 ? "paid" : "unpaid";
+        updatedOrder = {
+          ...order,
+          orderId: sourceOrderId,
+          paymentStatus: nextPaymentStatus,
+          orderStatus: getOrderStatusFromFields_(nextPaymentStatus, order.deliveryStatus),
+          cashReceived: nextPayment.cashReceived,
+          changeAmount: nextPayment.changeAmount,
+          outstandingAmount: nextPayment.outstandingAmount,
+          updatedAt: now,
+        };
+        upsertRow_("Orders", "orderId", updatedOrder);
+      } else {
+        if (!selection.linkedPayment && selection.payment.legacy) {
+          updatedOrder = {
+            ...order,
+            orderId: sourceOrderId,
+            paymentStatus: "unpaid",
+            orderStatus: getOrderStatusFromFields_("unpaid", order.deliveryStatus),
+            cashReceived: 0,
+            changeAmount: 0,
+            outstandingAmount: Number(order.total || 0),
+            updatedAt: now,
+          };
+          upsertRow_("Orders", "orderId", updatedOrder);
+        } else {
+          updatedOrder = reconcileMergedPaymentVoidLocked_(selection.linkedPayment, order, now);
+        }
+      }
+      const nextPayment = getOrderPaymentState_(updatedOrder);
+      const nextPaymentStatus = nextPayment.outstandingAmount === 0 ? "paid" : "unpaid";
+      const orderStatus = getOrderStatusFromFields_(nextPaymentStatus, updatedOrder.deliveryStatus);
+      updateMergedBillLineSnapshot_(
+        mergedBillId,
+        sourceOrderId,
+        Number(line.sourceTotal || 0),
+        updatedOrder.updatedAt,
+        selection.sourceOutstanding
+      );
+      return {
+        orderId: sourceOrderId,
+        paymentStatus: nextPaymentStatus,
+        orderStatus,
+        cashReceived: nextPayment.cashReceived,
+        changeAmount: nextPayment.changeAmount,
+        outstandingAmount: nextPayment.outstandingAmount,
+        updatedAt: updatedOrder.updatedAt,
+      };
+    });
+    upsertRow_("MergedBills", "mergedBillId", { mergedBillId, paymentStatus, updatedAt: now });
+    const sourceOrderUpdates = sourceOrders.reduce((records, order) => {
+      records[order.orderId] = order.updatedAt;
+      return records;
+    }, {});
+    const updatedLines = lines.map((line) => ({
+      ...line,
+      sourceUpdatedAt: sourceOrderUpdates[String(line.sourceOrderId || "")] || line.sourceUpdatedAt,
+    }));
+    return {
+      ok: true,
+      entityType: "mergedBill",
+      id: mergedBillId,
+      code: paymentStatus === "paid" ? "MERGED_BILL_MARKED_PAID" : "MERGED_BILL_PAYMENT_REVERSED",
+      mergedBill: { ...toPublicMergedBill_(mergedBill, updatedLines.map(toPublicMergedBillLine_)), paymentStatus, updatedAt: now },
+      paidOrderIds: paymentStatus === "paid" ? sourceOrders.map((order) => order.orderId) : [],
+      affectedOrderIds: sourceOrders.map((order) => order.orderId),
+      sourceOrders,
+    };
+  });
+}
+
+function voidMergedBillPaymentsForOrder_(mergedBillId, order, currentPayment, voidedAt) {
+  const payments = readObjects_("OrderPayments").filter((payment) =>
+    String(payment.orderId || "") === String(order.orderId || "") &&
+    String(payment.sourceType || "") === "merged_bill" &&
+    String(payment.sourceId || "") === String(mergedBillId || "") &&
+    String(payment.status || "active") === "active"
+  );
+  if (payments.length === 0 && currentPayment.legacy) {
+    return { cashReceived: 0, changeAmount: 0, outstandingAmount: Number(order.total || 0) };
+  }
+  if (payments.length !== 1) {
+    throw apiError_("PAYMENT_DATA_CONFLICT", "Merged-bill payment ledger is incomplete or duplicated.");
+  }
+  const payment = payments[0];
+  const cashReceived = currentPayment.cashReceived - Number(payment.receivedAmount || 0);
+  const changeAmount = currentPayment.changeAmount - Number(payment.changeAmount || 0);
+  const outstandingAmount = currentPayment.outstandingAmount + Number(payment.appliedAmount || 0);
+  if (cashReceived < 0 || changeAmount < 0 || outstandingAmount > Number(order.total || 0)) {
+    throw apiError_("PAYMENT_DATA_CONFLICT", "Merged-bill payment reversal is inconsistent with the order.");
+  }
+  upsertRow_("OrderPayments", "paymentId", {
+    paymentId: payment.paymentId,
+    status: "void",
+    voidedAt,
+  });
+  return { cashReceived, changeAmount, outstandingAmount };
+}
+
+function reconcileMergedPaymentVoidLocked_(paymentInput, order, voidedAt) {
+  const payment = { ...paymentInput };
+  const initialStatus = String(payment.status || "active");
+  if (!["active", "void_pending"].includes(initialStatus)) {
+    throw apiError_("PAYMENT_DATA_CONFLICT", "Merged-bill payment cannot be reversed.");
+  }
+  const effectiveVoidedAt = String(payment.voidedAt || voidedAt || new Date().toISOString());
+  if (initialStatus === "active") {
+    setOrderPaymentStatusLocked_(payment, "void_pending", effectiveVoidedAt);
+  }
+
+  let updatedOrder = order;
+  if (String(order.updatedAt || "") !== effectiveVoidedAt) {
+    const current = getOrderPaymentState_(order);
+    const cashReceived = current.cashReceived - Number(payment.receivedAmount || 0);
+    const changeAmount = current.changeAmount - Number(payment.changeAmount || 0);
+    const outstandingAmount = current.outstandingAmount + Number(payment.appliedAmount || 0);
+    if (cashReceived < 0 || changeAmount < 0 || outstandingAmount > Number(order.total || 0)) {
+      throw apiError_("PAYMENT_DATA_CONFLICT", "Merged-bill payment reversal is inconsistent with the order.");
+    }
+    const paymentStatus = outstandingAmount === 0 ? "paid" : "unpaid";
+    updatedOrder = {
+      ...order,
+      orderId: String(order.orderId || payment.orderId || ""),
+      paymentStatus,
+      orderStatus: getOrderStatusFromFields_(paymentStatus, order.deliveryStatus),
+      cashReceived,
+      changeAmount,
+      outstandingAmount,
+      updatedAt: effectiveVoidedAt,
+    };
+    upsertRow_("Orders", "orderId", updatedOrder);
+  } else {
+    getOrderPaymentState_(updatedOrder);
+  }
+  setOrderPaymentStatusLocked_(payment, "void", effectiveVoidedAt);
+  return updatedOrder;
+}
+
+function cancelMergedBill_(payload) {
+  return withScriptLock_(() => {
+    assertMergedBillActor_(payload && payload.actor);
+    assertMergedBillsSchemaAvailable_();
+    const mergedBillId = validateId_(payload && payload.mergedBillId, "mergedBillId");
+    const mergedBill = readObjects_("MergedBills").find((bill) => String(bill.mergedBillId || "") === mergedBillId);
+    if (!mergedBill) throw apiError_("MERGED_BILL_NOT_FOUND", "Merged bill not found.");
+    assertVersion_(mergedBill, payload && payload.expectedUpdatedAt);
+    if (String(mergedBill.paymentStatus || "") === "paid") {
+      throw apiError_("MERGED_BILL_PAID", "A paid merged bill cannot be cancelled.");
+    }
+    const now = new Date().toISOString();
+    upsertRow_("MergedBills", "mergedBillId", { mergedBillId, status: "cancelled", updatedAt: now });
+    return { ok: true, entityType: "mergedBill", mergedBillId, status: "cancelled", updatedAt: now };
+  });
+}
+
+function assertMergedBillActor_(actor) {
+  const sellers = readObjects_("Sellers");
+  const actorId = assertActiveActorFromRows_(sellers, actor);
+  const seller = sellers.find((row) => String(row.id || "") === actorId);
+  if (["Manager", "Admin"].indexOf(String(seller.role || "")) === -1) {
+    throw apiError_("FORBIDDEN", "Manager or Admin permission is required.");
+  }
+  return { id: actorId, name: String(seller.name || "") };
+}
+
+function assertMergedBillsSchemaAvailable_() {
+  const spreadsheet = getSpreadsheet_();
+  const billSheet = spreadsheet.getSheetByName("MergedBills");
+  const lineSheet = spreadsheet.getSheetByName("MergedBillLines");
+  if (!billSheet || !lineSheet) {
+    throw apiError_("SCHEMA_MIGRATION_REQUIRED", "Merged bill schema migration is required before this request can be completed.");
+  }
+  if (!mergedBillSheetsHaveExpectedHeaders_(billSheet, lineSheet)) {
+    throw apiError_("SCHEMA_MISMATCH", "Merged bill headers do not match the expected schema.");
+  }
+}
+
+function mergedBillSheetsHaveExpectedHeaders_(billSheet, lineSheet) {
+  return sheetHasExpectedHeaders_(billSheet, SHEETS.MergedBills) &&
+    sheetHasExpectedHeaders_(lineSheet, SHEETS.MergedBillLines);
+}
+
+function mergedBillSheetsHaveReadableHeaders_(billSheet, lineSheet) {
+  return sheetHasExpectedHeaders_(billSheet, SHEETS.MergedBills) && (
+    sheetHasExpectedHeaders_(lineSheet, SHEETS.MergedBillLines) ||
+    sheetHasExpectedHeaders_(lineSheet, SHEETS.MergedBillLines.slice(0, -1))
+  );
+}
+
+function orderPaymentSheetsHaveExpectedHeaders_(spreadsheet) {
+  const database = spreadsheet || getSpreadsheet_();
+  return sheetHasExpectedHeaders_(database.getSheetByName("Orders"), SHEETS.Orders) &&
+    sheetHasExpectedHeaders_(database.getSheetByName("OrderPayments"), SHEETS.OrderPayments) &&
+    sheetHasExpectedHeaders_(database.getSheetByName("MergedBillLines"), SHEETS.MergedBillLines);
+}
+
+function assertOrderPaymentsSchemaAvailable_() {
+  if (!orderPaymentSheetsHaveExpectedHeaders_(getSpreadsheet_())) {
+    throw apiError_(
+      "SCHEMA_MIGRATION_REQUIRED",
+      "Order payment schema migration is required before this request can be completed."
+    );
+  }
+}
+
+function sheetHasExpectedHeaders_(sheet, expectedHeaders) {
+  if (!sheet || sheet.getLastRow() < 1) return false;
+  return headersExactlyMatch_(
+    readNormalizedHeaders_(sheet, Math.max(sheet.getLastColumn(), expectedHeaders.length)),
+    expectedHeaders
+  );
+}
+
+function getActiveMergedSourceOrderIds_() {
+  const activeMergedBillIds = readObjects_("MergedBills")
+    .filter((bill) => String(bill.status || "") === "active")
+    .reduce((ids, bill) => {
+      ids[String(bill.mergedBillId || "")] = true;
+      return ids;
+    }, {});
+  return readObjects_("MergedBillLines").reduce((ids, line) => {
+    if (activeMergedBillIds[String(line.mergedBillId || "")]) ids[String(line.sourceOrderId || "")] = true;
+    return ids;
+  }, {});
+}
+
+function getActiveMergedBillLinkForOrder_(orderId) {
+  const spreadsheet = getSpreadsheet_();
+  const billSheet = spreadsheet.getSheetByName("MergedBills");
+  const lineSheet = spreadsheet.getSheetByName("MergedBillLines");
+  if (!billSheet && !lineSheet) return null;
+  if (!mergedBillSheetsHaveExpectedHeaders_(billSheet, lineSheet)) {
+    throw apiError_("SCHEMA_MISMATCH", "Merged bill headers do not match the expected schema.");
+  }
+
+  const normalizedOrderId = String(orderId || "");
+  const activeBillsById = readObjects_("MergedBills")
+    .filter((bill) => String(bill.status || "") === "active")
+    .reduce((records, bill) => {
+      records[String(bill.mergedBillId || "")] = bill;
+      return records;
+    }, {});
+  const matches = readObjects_("MergedBillLines")
+    .filter((line) => String(line.sourceOrderId || "") === normalizedOrderId)
+    .map((line) => ({
+      bill: activeBillsById[String(line.mergedBillId || "")],
+      line,
+    }))
+    .filter((link) => Boolean(link.bill));
+
+  if (matches.length > 1) {
+    throw apiError_("MERGED_BILL_DATA_CONFLICT", "This order belongs to more than one active merged bill.");
+  }
+  return matches[0] || null;
+}
+
+function assertMergedSourceUpdateAllowed_(mergedLink, actor, paymentStatus, orderStatus, deliveryStatus, customerId) {
+  if (!mergedLink) return;
+  assertMergedBillActor_(actor);
+  if (String(mergedLink.bill.paymentStatus || "") === "paid") {
+    throw apiError_("MERGED_BILL_PAID_LOCKED", "บิลนี้อยู่ในบิลรวมที่ชำระแล้ว กรุณายกเลิกการชำระบิลรวมก่อนแก้ไข");
+  }
+  if (String(paymentStatus || "") !== "unpaid") {
+    throw apiError_("MERGED_BILL_PAYMENT_CONTROLLED", "สถานะชำระเงินของบิลต้นทางควบคุมจากบิลรวม");
+  }
+  if (String(orderStatus || "") !== getOrderStatusFromFields_("unpaid", deliveryStatus)) {
+    throw apiError_("MERGED_BILL_SOURCE_STATUS_CONTROLLED", "สถานะหลักของบิลต้นทางต้องสอดคล้องกับบิลรวม");
+  }
+  if (customerId && String(customerId) !== String(mergedLink.bill.customerId || "")) {
+    throw apiError_("MERGE_CUSTOMER_MISMATCH", "ไม่สามารถย้ายบิลต้นทางไปยังลูกค้ารายอื่นขณะอยู่ในบิลรวม");
+  }
+}
+
+function updateMergedBillLineSnapshot_(mergedBillId, sourceOrderId, sourceTotal, sourceUpdatedAt, sourceOutstanding) {
+  const sheet = getSheet_("MergedBillLines");
+  ensureSheetHeaders_("MergedBillLines", sheet);
+  const headers = SHEETS.MergedBillLines;
+  const values = readSheetValues_("MergedBillLines", sheet);
+  const mergedBillIndex = headers.indexOf("mergedBillId");
+  const sourceOrderIndex = headers.indexOf("sourceOrderId");
+  const rowIndex = values.findIndex((row, index) =>
+    index > 0 &&
+    String(row[mergedBillIndex] || "") === String(mergedBillId || "") &&
+    String(row[sourceOrderIndex] || "") === String(sourceOrderId || "")
+  );
+  if (rowIndex === -1) {
+    throw apiError_("MERGE_SOURCE_NOT_FOUND", "Merged bill source line was not found.");
+  }
+  const nextValues = headers.map((header, index) => {
+    if (header === "sourceTotal") return Number(sourceTotal || 0);
+    if (header === "sourceOutstanding") return Number(sourceOutstanding || 0);
+    if (header === "sourceUpdatedAt") return String(sourceUpdatedAt || "");
+    return values[rowIndex][index];
+  });
+  sheet.getRange(rowIndex + 1, 1, 1, headers.length).setValues([nextValues]);
+  invalidateSheetCache_("MergedBillLines");
+}
+
+function syncMergedBillAfterSourceOrderUpdate_(mergedLink, sourceTotal, sourceUpdatedAt, sourceOutstanding) {
+  const mergedBillId = String(mergedLink.bill.mergedBillId || "");
+  const sourceOrderId = String(mergedLink.line.sourceOrderId || "");
+  updateMergedBillLineSnapshot_(mergedBillId, sourceOrderId, sourceTotal, sourceUpdatedAt, sourceOutstanding);
+  const lines = readObjects_("MergedBillLines")
+    .filter((line) => String(line.mergedBillId || "") === mergedBillId);
+  const total = sumOrderAmounts_(lines.map((line) => Number(line.sourceOutstanding || 0)));
+  upsertRow_("MergedBills", "mergedBillId", {
+    mergedBillId,
+    total,
+    updatedAt: sourceUpdatedAt,
+  });
+  return toPublicMergedBill_(
+    { ...mergedLink.bill, total, updatedAt: sourceUpdatedAt },
+    lines.map(toPublicMergedBillLine_)
+  );
+}
+
+function assertOrderIsNotLockedByMergedBill_(orderId) {
+  if (getActiveMergedBillLinkForOrder_(orderId)) {
+    throw apiError_("ORDER_LOCKED_BY_MERGE", "This order belongs to an active merged bill.");
+  }
+}
+
+function getOrderStatusFromFields_(paymentStatus, deliveryStatus) {
+  return paymentStatus === "paid" && (deliveryStatus === "pickup" || deliveryStatus === "delivered")
+    ? "completed"
+    : "active";
+}
+
+function generateMergedBillIdFromSheet_(dateValue, sheet) {
+  const date = new Date(dateValue);
+  const dateKey = Utilities.formatDate(date, Session.getScriptTimeZone(), "yyyyMMdd");
+  const prefix = `MBL-${dateKey}-`;
+  const idIndex = SHEETS.MergedBills.indexOf("mergedBillId");
+  const maximum = sheet.getDataRange().getValues().slice(1).reduce((highest, row) => {
+    const match = new RegExp(`^${prefix}(\\d+)$`).exec(String(row[idIndex] || ""));
+    return match ? Math.max(highest, Number(match[1])) : highest;
+  }, 0);
+  return `${prefix}${String(maximum + 1).padStart(3, "0")}`;
+}
+
+function rowToObject_(headers, row) {
+  return headers.reduce((record, header, index) => {
+    record[header] = row[index];
+    return record;
+  }, {});
+}
+
+function readMergedBillById_(mergedBillId) {
+  const bill = readObjects_("MergedBills").find((item) => String(item.mergedBillId || "") === String(mergedBillId));
+  if (!bill) throw apiError_("MERGED_BILL_NOT_FOUND", "Merged bill not found.");
+  const lines = readObjects_("MergedBillLines")
+    .filter((line) => String(line.mergedBillId || "") === String(mergedBillId))
+    .map(toPublicMergedBillLine_);
+  return toPublicMergedBill_(bill, lines);
 }
 
 function assertReceivingActor_(actor) {
@@ -1068,11 +2970,14 @@ function savePorkReceiptLocked_(receipt, expectedUpdatedAt, itemSheet) {
   if (isUpdate && !existing) throw apiError_("RECEIPT_NOT_FOUND", "Pork receipt not found.");
   if (isUpdate) assertEntityVersion_(existing, expectedUpdatedAt, "RECEIPT_VERSION_REQUIRED", "RECEIPT_CONFLICT");
 
-  const totals = receipt.items.reduce((summary, item) => ({
+  const persistedItems = receipt.items.map((item) => ({
+    ...item,
+    amount: floorPorkReceiptLineAmount_(item.amount),
+  }));
+  const totals = persistedItems.reduce((summary, item) => ({
     totalCost: summary.totalCost + item.amount,
     totalWeight: summary.totalWeight + item.weight,
   }), { totalCost: 0, totalWeight: 0 });
-  const persistedTotalCost = floorPorkReceiptTotalCost_(totals.totalCost);
   const now = new Date().toISOString();
   const row = {
     receiptId: receipt.receiptId,
@@ -1081,22 +2986,22 @@ function savePorkReceiptLocked_(receipt, expectedUpdatedAt, itemSheet) {
     sourceName: receipt.sourceName,
     receiverId: receipt.receiverId,
     receiverName: receipt.receiverName,
-    totalCost: persistedTotalCost,
+    totalCost: totals.totalCost,
     totalWeight: totals.totalWeight,
     note: receipt.note,
     createdAt: (existing && existing.createdAt) || now,
     updatedAt: now,
   };
   upsertRow_("PorkReceipts", "receiptId", row);
-  replacePorkReceiptItems_(receipt.receiptId, receipt.items, itemSheet);
+  replacePorkReceiptItems_(receipt.receiptId, persistedItems, itemSheet);
   return { ok: true, entityType: "porkReceipt", receiptId: receipt.receiptId, updatedAt: now };
 }
 
-function floorPorkReceiptTotalCost_(value) {
-  const total = Number(value);
-  if (!Number.isFinite(total)) throw apiError_("INVALID_NUMBER", "Invalid totalCost.");
-  const tolerance = Number.EPSILON * Math.max(1, Math.abs(total)) * 8;
-  return Math.floor(total + tolerance);
+function floorPorkReceiptLineAmount_(value) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) throw apiError_("INVALID_NUMBER", "Invalid item amount.");
+  const tolerance = Number.EPSILON * Math.max(1, Math.abs(amount)) * 8;
+  return Math.floor(amount + tolerance);
 }
 
 function replacePorkReceiptItems_(receiptId, items, providedSheet) {
@@ -1167,7 +3072,7 @@ function validatePorkReceipt_(receipt, requireId) {
         name: customItem
           ? sanitizeRequiredText_(item.name, "item.name", 160)
           : sanitizeRequiredText_(catalogById[productId].name, "item.name", 160),
-        amount: validateBoundedNumber_(item.amount, "amount", 0.01, 100000000),
+        amount: floorPorkReceiptLineAmount_(validateBoundedNumber_(item.amount, "amount", 1, 100000000)),
         weight: validateBoundedNumber_(item.weight, "weight", 0.001, 100000),
         unitCost: validateBoundedNumber_(item.unitCost, "unitCost", 0.01, 1000000),
         customItem,
@@ -1638,6 +3543,7 @@ function validateOrder_(order, requireId) {
   if (!Array.isArray(order.items) || order.items.length === 0 || order.items.length > 100) {
     throw apiError_("INVALID_ITEMS", "Order must contain 1-100 items.");
   }
+  const cashReceivedProvided = Object.prototype.hasOwnProperty.call(order, "cashReceived");
   const result = {
     orderId: requireId ? validateId_(order.orderId, "orderId") : "",
     clientRequestId: requireId
@@ -1653,6 +3559,10 @@ function validateOrder_(order, requireId) {
     customerName: sanitizeText_(order.customerName, 160),
     phone: sanitizeText_(order.phone, 40),
     paymentStatus: validateEnum_(order.paymentStatus, ["paid", "unpaid"], "paymentStatus"),
+    cashReceivedProvided,
+    cashReceived: cashReceivedProvided
+      ? validateWholeMoney_(order.cashReceived, "cashReceived", true)
+      : 0,
     deliveryStatus: validateEnum_(order.deliveryStatus, ["pickup", "pending", "delivered"], "deliveryStatus"),
     orderStatus: validateEnum_(order.orderStatus, ["active", "completed", "cancelled"], "orderStatus"),
     deliveryAddress: sanitizeText_(order.deliveryAddress, MAX_TEXT_LENGTH),
@@ -1978,6 +3888,15 @@ function validateBoundedNumber_(value, field, minimum, maximum) {
   return number;
 }
 
+function validateWholeMoney_(value, field, allowZero) {
+  const number = Number(value);
+  const minimum = allowZero ? 0 : 1;
+  if (!Number.isSafeInteger(number) || number < minimum || number > 100000000) {
+    throw apiError_("INVALID_NUMBER", `Invalid ${field}.`);
+  }
+  return number;
+}
+
 function validateClientRequestId_(value) {
   const requestId = String(value || "").trim();
   if (!/^[A-Za-z0-9_-]{12,100}$/.test(requestId)) {
@@ -2005,6 +3924,15 @@ function assertVersion_(current, expectedUpdatedAt) {
   }
   if (current.updatedAt && String(current.updatedAt) !== String(expectedUpdatedAt)) {
     throw apiError_("ORDER_CONFLICT", "Order was updated by another device. Reload before saving.");
+  }
+}
+
+function assertPaymentVersion_(current, expectedUpdatedAt) {
+  if (!expectedUpdatedAt) {
+    throw apiError_("PAYMENT_VERSION_REQUIRED", "Order version is required before recording payment.");
+  }
+  if (current.updatedAt && String(current.updatedAt) !== String(expectedUpdatedAt)) {
+    throw apiError_("ORDER_CONFLICT", "Order was updated by another device. Reload before recording payment.");
   }
 }
 
@@ -2043,11 +3971,19 @@ function getPublicErrorMessage_(error) {
     CANNOT_MODIFY_SELF: true,
     LAST_ADMIN_REQUIRED: true,
     ORDER_CONFLICT: true,
+    CREATE_REQUEST_CONFLICT: true,
     ORDER_NOT_FOUND: true,
     PRODUCT_NOT_FOUND: true,
     PRODUCT_NAME_EXISTS: true,
     CUSTOMER_NOT_FOUND: true,
     ORDER_VERSION_REQUIRED: true,
+    PAYMENT_VERSION_REQUIRED: true,
+    PAYMENT_REQUEST_CONFLICT: true,
+    PAYMENT_CONTROLLED_BY_MERGED_BILL: true,
+    PAYMENT_STATUS_DERIVED: true,
+    PAYMENT_DATA_CONFLICT: true,
+    ORDER_TOTAL_BELOW_APPLIED_PAYMENT: true,
+    ORDER_HAS_PAYMENTS: true,
     INVALID_RECEIPT: true,
     INVALID_MONTH: true,
     INVALID_DATE: true,
@@ -2055,6 +3991,13 @@ function getPublicErrorMessage_(error) {
     RECEIPT_NOT_FOUND: true,
     RECEIPT_VERSION_REQUIRED: true,
     SCHEMA_MIGRATION_REQUIRED: true,
+    MERGED_BILL_PAID_LOCKED: true,
+    MERGED_BILL_PAYMENT_CONTROLLED: true,
+    MERGED_BILL_SOURCE_STATUS_CONTROLLED: true,
+    MERGED_BILL_STATUS_UNCHANGED: true,
+    MERGED_BILL_DATA_CONFLICT: true,
+    MERGE_SOURCE_NOT_FOUND: true,
+    MERGE_CUSTOMER_MISMATCH: true,
   };
   return publicCodes[error.code] ? String(error.message || "Request failed.") : "Request failed.";
 }
@@ -2121,7 +4064,12 @@ function getRequestContext_() {
 
 function getSpreadsheet_() {
   const context = getRequestContext_();
-  if (!context.spreadsheet) context.spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+  if (!context.spreadsheet) {
+    const configuredId = String(
+      PropertiesService.getScriptProperties().getProperty(SPREADSHEET_ID_PROPERTY) || ""
+    ).trim();
+    context.spreadsheet = SpreadsheetApp.openById(configuredId || SPREADSHEET_ID);
+  }
   return context.spreadsheet;
 }
 
@@ -2170,6 +4118,23 @@ function ensureSheetHeaders_(sheetName, sheet) {
 
   const headerWidth = Math.max(sheet.getLastColumn(), expectedHeaders.length);
   const currentHeaders = readNormalizedHeaders_(sheet, headerWidth);
+
+  if (sheetName === "Orders" || sheetName === "MergedBillLines" || sheetName === "OrderPayments") {
+    if (headersExactlyMatch_(currentHeaders, expectedHeaders)) {
+      if (cacheHeaders) context.headers[sheetName] = true;
+      return;
+    }
+    const legacyHeaders = sheetName === "Orders"
+      ? expectedHeaders.slice(0, -3)
+      : (sheetName === "MergedBillLines" ? expectedHeaders.slice(0, -1) : []);
+    if (legacyHeaders.length > 0 && headersExactlyMatch_(currentHeaders, legacyHeaders)) {
+      throw apiError_(
+        "SCHEMA_MIGRATION_REQUIRED",
+        "Order payment schema migration is required before this request can be completed."
+      );
+    }
+    throw apiError_("SCHEMA_MISMATCH", `${sheetName} headers do not match the expected schema.`);
+  }
 
   if (sheetName === "Customers") {
     if (headersExactlyMatch_(currentHeaders, expectedHeaders)) {

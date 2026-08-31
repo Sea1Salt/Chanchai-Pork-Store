@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   calculateOrderLine,
+  calculateSalesOrderLine,
   getOrderLineDrivers,
   normalizeProfileName,
 } from "@/domain/pos";
@@ -21,7 +22,7 @@ function buildUpdatedOrderLine(currentLine, field, value) {
   return { ...currentLine, [field]: value, drivers };
 }
 
-export default function useSaleDraft({ products, onCatalogChange }) {
+export default function useSaleDraft({ products, onCatalogChange, roundAmounts = false }) {
   const [orderLineItems, setOrderLineItems] = useState({});
   const [customOrderProducts, setCustomOrderProducts] = useState([]);
 
@@ -44,10 +45,12 @@ export default function useSaleDraft({ products, onCatalogChange }) {
     () => selectedOrderProducts
       .map((product) => ({
         ...product,
-        ...calculateOrderLine(orderLineItems[product.id], product.price),
+        ...(roundAmounts
+          ? calculateSalesOrderLine(orderLineItems[product.id])
+          : calculateOrderLine(orderLineItems[product.id])),
       }))
       .filter((product) => product.amount > 0 && product.weight > 0 && product.price > 0),
-    [orderLineItems, selectedOrderProducts]
+    [orderLineItems, roundAmounts, selectedOrderProducts]
   );
 
   const selectedProductIds = useMemo(

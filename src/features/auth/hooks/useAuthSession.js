@@ -33,7 +33,11 @@ export default function useAuthSession({ sheetsEnabled, setSyncStatus, onSynced,
         if (cancelled) return;
         onApplyInitialData(initialData); onResetSale(); onNavigate("sell"); setStatus("authenticated"); onSynced();
       } catch (error) {
-        if (!cancelled) { setBootstrapError(error?.message || "เข้าสู่ระบบแล้ว แต่โหลดข้อมูลร้านไม่สำเร็จ"); setStatus("error"); onSyncError(error); }
+        if (!cancelled && error?.code === "SESSION_STALE") {
+          await expireStaleSession();
+        } else if (!cancelled) {
+          setBootstrapError(error?.message || "เข้าสู่ระบบแล้ว แต่โหลดข้อมูลร้านไม่สำเร็จ"); setStatus("error"); onSyncError(error);
+        }
       }
     }
     bootstrap().finally(() => { if (!cancelled) setSyncStatus((current) => ({ ...current, loading: false })); });
@@ -51,7 +55,8 @@ export default function useAuthSession({ sheetsEnabled, setSyncStatus, onSynced,
       try {
         onApplyInitialData(result.initialData || await getInitialData()); onResetSale(); onNavigate("sell"); setStatus("authenticated"); onSynced();
       } catch (error) {
-        setBootstrapError(error?.message || "เข้าสู่ระบบแล้ว แต่โหลดข้อมูลร้านไม่สำเร็จ"); setStatus("error"); onSyncError(error);
+        if (error?.code === "SESSION_STALE") await expireStaleSession();
+        else { setBootstrapError(error?.message || "เข้าสู่ระบบแล้ว แต่โหลดข้อมูลร้านไม่สำเร็จ"); setStatus("error"); onSyncError(error); }
       }
     } catch (error) {
       const invalid = error?.code === "INVALID_CREDENTIALS";
@@ -65,6 +70,13 @@ export default function useAuthSession({ sheetsEnabled, setSyncStatus, onSynced,
     try { await logoutSeller(); } catch (error) { onSyncError(error); }
   }
 
-  return { session, status, bootstrapError, loginError, setLoginError, loginBusy, login, logout, retry: () => setRetryKey((value) => value + 1) };
+  async function expireStaleSession() {
+    onCloseMobileNav(); onNavigate("login"); setSession(null); setStatus("guest"); setBootstrapError(""); onClearPin(); onResetStore(); onResetSale();
+    setLoginError("Session เดิมไม่ตรงกับฐานข้อมูล กรุณาเข้าสู่ระบบใหม่");
+    try { await logoutSeller(); } catch { /* the server already invalidated the stale cookie */ }
+    onSynced();
+  }
+
+  return { session, status, bootstrapError, loginError, setLoginError, loginBusy, login, logout, expireStaleSession, retry: () => setRetryKey((value) => value + 1) };
 }
 

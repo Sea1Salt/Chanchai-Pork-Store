@@ -15,7 +15,7 @@ function toPlain(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-test("Apps Script create and update floor the receipt aggregate but preserve decimal items", () => {
+test("Apps Script create and update floor every receipt item before summing", () => {
   const context = loadContext();
   context.__existing = [];
   context.__receiptWrites = [];
@@ -54,14 +54,14 @@ test("Apps Script create and update floor the receipt aggregate but preserve dec
     ...baseReceipt,
     items: [
       { productId: "TST-QA-P001", amount: 500.8, weight: 4.29, unitCost: 116.736 },
-      { productId: "TST-QA-P002", amount: 500.1, weight: 4.29, unitCost: 116.573 },
+      { productId: "TST-QA-P002", amount: 500.8, weight: 4.29, unitCost: 116.736 },
     ],
   }, null, context.__itemSheet);
 
   assert.equal(context.__receiptWrites[0].row.totalCost, 1000);
   assert.deepEqual(toPlain(context.__itemWrites[0].rows.map((row) => ({ amount: row[3], weight: row[4] }))), [
-    { amount: 500.8, weight: 4.29 },
-    { amount: 500.1, weight: 4.29 },
+    { amount: 500, weight: 4.29 },
+    { amount: 500, weight: 4.29 },
   ]);
 
   context.__existing = [{
@@ -73,14 +73,14 @@ test("Apps Script create and update floor the receipt aggregate but preserve dec
     ...baseReceipt,
     items: [
       { productId: "TST-QA-P001", amount: 750.55, weight: 5.5, unitCost: 136.464 },
-      { productId: "TST-QA-P002", amount: 250.35, weight: 2.5, unitCost: 100.14 },
+      { productId: "TST-QA-P002", amount: 250.75, weight: 2.5, unitCost: 100.3 },
     ],
   }, "2026-08-22T01:05:00.000Z");
 
   assert.equal(context.__receiptWrites[1].row.totalCost, 1000);
   assert.deepEqual(toPlain(context.__itemWrites[1].rows.map((row) => ({ amount: row[3], weight: row[4] }))), [
-    { amount: 750.55, weight: 5.5 },
-    { amount: 250.35, weight: 2.5 },
+    { amount: 750, weight: 5.5 },
+    { amount: 250, weight: 2.5 },
   ]);
 });
 

@@ -15,6 +15,7 @@ import {
 import { assertRateLimit } from "../server/rate-limit.js";
 import {
   assertRole,
+  clearSessionCookie,
   requireSession,
 } from "../server/session.js";
 
@@ -47,10 +48,40 @@ export default async function handler(req, res) {
 
     const payload = buildUpstreamPayload(action, body, session);
     const data = await executeDataAction(action, payload);
+    if (action === "getInitialData") assertSessionMatchesInitialData(session, data);
     return sendJson(res, 200, filterResponse(action, data));
   } catch (error) {
-    return sendError(res, error);
+    const sessionError = normalizeSessionError(error);
+    if (sessionError.code === "SESSION_STALE") clearSessionCookie(req, res);
+    return sendError(res, sessionError);
   }
+}
+
+export function assertSessionMatchesInitialData(session, data) {
+  const seller = (data?.sellers || []).find((item) =>
+    String(item?.id || "") === String(session?.sellerId || "") && item?.active !== false
+  );
+  const matches = seller &&
+    String(seller.role || "Seller") === String(session?.role || "Seller") &&
+    String(seller.name || "").trim() === String(session?.name || "").trim();
+  if (matches) return seller;
+
+  const error = new Error("Session ผู้ขายไม่ตรงกับฐานข้อมูลปัจจุบัน กรุณาเข้าสู่ระบบใหม่");
+  error.code = "SESSION_STALE";
+  error.statusCode = 401;
+  throw error;
+}
+
+export function normalizeSessionError(error) {
+  if (
+    error?.code !== "FORBIDDEN" ||
+    String(error?.message || "") !== "Active seller permission is required."
+  ) return error;
+
+  const sessionError = new Error("Session ผู้ขายไม่ตรงกับฐานข้อมูลปัจจุบัน กรุณาเข้าสู่ระบบใหม่");
+  sessionError.code = "SESSION_STALE";
+  sessionError.statusCode = 401;
+  return sessionError;
 }
 
 function buildUpstreamPayload(action, body, session) {

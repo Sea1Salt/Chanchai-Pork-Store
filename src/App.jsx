@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import DashboardPage from "@/features/dashboard/DashboardPage";
 import useDashboardData from "@/features/dashboard/hooks/useDashboardData";
+import { buildReceivingWeightChart } from "@/features/dashboard/receivingWeightChart";
 import LoginPage from "@/features/auth/LoginPage";
 import AuthBootstrapScreen from "@/features/auth/AuthBootstrapScreen";
 import useAuthSession from "@/features/auth/hooks/useAuthSession";
@@ -29,6 +30,14 @@ import usePorkReceiving from "@/features/receiving/hooks/usePorkReceiving";
 import { isOrderSynced, OrderSyncBadge, StatusBadge } from "@/features/orders/OrderBadges";
 import ReceiptSurface from "@/features/receipts/ReceiptSurface";
 import useReceiptManager from "@/features/receipts/hooks/useReceiptManager";
+import { calculatePaymentSummary } from "@/features/payments/orderPayments";
+import MergedBillReceiptSurface from "@/features/merged-bills/MergedBillReceiptSurface";
+import useMergedBillReceiptManager from "@/features/merged-bills/hooks/useMergedBillReceiptManager";
+import {
+  activeMergedBillBySourceOrderId,
+  makeMergedBillRequestId,
+  normalizeMergedBills,
+} from "@/features/merged-bills/mergedBills";
 import AppHeader from "@/components/layout/AppHeader";
 import {
   HERO_SLIDES,
@@ -58,6 +67,7 @@ import {
   normalizeCustomerCategory,
   normalizeOrders,
   normalizeProfileName,
+  roundOrderLineAmount,
   normalizeSellers,
   parseSavedCustomProducts,
   parseSavedProductIds,
@@ -68,13 +78,18 @@ import {
 } from "@/domain/pos";
 import {
   createProduct as createSheetProduct,
+  cancelMergedBill as cancelSheetMergedBill,
   deleteCustomer as deleteSheetCustomer,
   deleteOrder as deleteSheetOrder,
   deleteProduct as deleteSheetProduct,
+  getInitialData,
   getProducts as getSheetProducts,
   isBackendConfigured,
+  mergeCustomerBills as mergeSheetCustomerBills,
+  recordOrderPayment as recordSheetOrderPayment,
   updateOrder as updateSheetOrder,
   updateOrderStatus as updateSheetOrderStatus,
+  updateMergedBillStatus as updateSheetMergedBillStatus,
   updateProductPrice as updateSheetProductPrice,
   updateProductPrices as updateSheetProductPrices,
   upsertCustomer as upsertSheetCustomer,
@@ -82,6 +97,21 @@ import {
 
 const SellersPage = lazy(() => import("@/features/sellers/SellersPage"));
 const PorkReceivingPage = lazy(() => import("@/features/receiving/PorkReceivingPage"));
+
+function shouldRefreshMergedBillData(error) {
+  return new Set([
+    "CUSTOMER_NOT_FOUND",
+    "ORDER_NOT_FOUND",
+    "ORDER_CONFLICT",
+    "MERGE_CUSTOMER_MISMATCH",
+    "MERGE_ORDER_NOT_UNPAID",
+    "ORDER_LOCKED_BY_MERGE",
+    "MERGE_SOURCE_CHANGED",
+    "MERGED_BILL_PAID_LOCKED",
+    "MERGED_BILL_PAYMENT_CONTROLLED",
+    "MERGED_BILL_DATA_CONFLICT",
+  ]).has(String(error?.code || ""));
+}
 
 export default function PorkPOSFrontend() {
   const GENERAL_CUSTOMER_ID = "GENERAL_CUSTOMER";
@@ -154,6 +184,7 @@ export default function PorkPOSFrontend() {
   const [priceCatalogLoaded, setPriceCatalogLoaded] = useState(false);
   const [priceCatalogLoading, setPriceCatalogLoading] = useState(false);
   const [priceCatalogError, setPriceCatalogError] = useState("");
+  const [priceSaveBusy, setPriceSaveBusy] = useState(false);
   const [selectedSellCategory, setSelectedSellCategory] = useState("primary");
   const [showProductPicker, setShowProductPicker] = useState(false);
   const [productSearch, setProductSearch] = useState("");
@@ -168,12 +199,17 @@ export default function PorkPOSFrontend() {
     });
     return initial;
   });
-  const [paymentStatus, setPaymentStatus] = useState("paid");
+  const [checkoutCashReceived, setCheckoutCashReceived] = useState("");
   const [deliveryStatus, setDeliveryStatus] = useState("pickup");
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [orderNote, setOrderNote] = useState("");
   const [checkoutDate, setCheckoutDate] = useState(() => formatDateKey(new Date()));
   const [orders, setOrders] = useState([]);
+  const [mergedBills, setMergedBills] = useState([]);
+  const [mergedBillsMigrationRequired, setMergedBillsMigrationRequired] = useState(false);
+  const [mergedBillsBackendUnsupported, setMergedBillsBackendUnsupported] = useState(false);
+  const [mergedBillBusy, setMergedBillBusy] = useState(false);
+  const [mergedBillError, setMergedBillError] = useState("");
   const [selectedViewOrderId, setSelectedViewOrderId] = useState(null);
   const [orderFilter, setOrderFilter] = useState("all");
   const [orderCategoryFilter, setOrderCategoryFilter] = useState("all");
@@ -209,6 +245,7 @@ export default function PorkPOSFrontend() {
     loginBusy,
     login: loginSellerSession,
     logout: handleSellerLogout,
+    expireStaleSession,
     retry: retryAuthBootstrap,
   } = useAuthSession({
     sheetsEnabled,
@@ -223,6 +260,9 @@ export default function PorkPOSFrontend() {
       setProducts(defaultProducts);
       setDraftPrices(buildDraftPrices(defaultProducts));
       setOrders([]);
+      setMergedBills([]);
+      setMergedBillsMigrationRequired(false);
+      setMergedBillsBackendUnsupported(false);
     },
     onNavigate: setPage,
     onSelectSeller: setSelectedSeller,
@@ -268,6 +308,7 @@ export default function PorkPOSFrontend() {
   } = useSaleDraft({
     products: effectiveProducts,
     onCatalogChange: markCustomerProfileNeedsSync,
+    roundAmounts: true,
   });
 
   const {
@@ -306,7 +347,11 @@ export default function PorkPOSFrontend() {
   });
 
   const subtotal = selectedProducts.reduce((sum, product) => sum + product.amount, 0);
-  const { total: netTotal, roundingAmount } = getBillTotals(subtotal);
+  const { total: netTotal } = getBillTotals(subtotal);
+  const checkoutPaymentSummary = useMemo(
+    () => calculatePaymentSummary(netTotal, checkoutCashReceived),
+    [checkoutCashReceived, netTotal]
+  );
 
   const {
     syncOrder: syncOrderToSheet,
@@ -332,7 +377,8 @@ export default function PorkPOSFrontend() {
     customer: activeCustomer,
     products: selectedProducts,
     netTotal,
-    paymentStatus,
+    paymentStatus: checkoutPaymentSummary.paymentStatus,
+    paymentSummary: checkoutPaymentSummary,
     deliveryStatus,
     sheetsEnabled,
     orderLineItems,
@@ -362,12 +408,22 @@ export default function PorkPOSFrontend() {
     customer: activeCustomer,
     seller: activeSeller,
     checkoutDate,
-    paymentStatus,
+    paymentStatus: checkoutPaymentSummary.paymentStatus,
+    paymentSummary: checkoutPaymentSummary,
     deliveryStatus,
     orderNote,
     deliveryAddress,
     syncCheckoutMemo: syncCheckoutMemoFromInputs,
   });
+
+  const {
+    rootRef: mergedBillReceiptRef,
+    snapshot: mergedBillReceiptSnapshot,
+    busy: mergedBillReceiptBusy,
+    error: mergedBillReceiptError,
+    printMerged: printMergedBill,
+    exportMerged: exportMergedBillPdf,
+  } = useMergedBillReceiptManager();
 
   const appTheme = {
     primary: "#96342F",
@@ -380,10 +436,17 @@ export default function PorkPOSFrontend() {
 
   const canManagePrices = ["Manager", "Admin"].includes(authSession?.role);
   const canManageReceiving = ["Manager", "Admin"].includes(authSession?.role);
+  const canManageMergedBills = ["Manager", "Admin"].includes(authSession?.role);
+  const receivingDashboardMonth = formatDateKey(new Date()).slice(0, 7);
+  const activeMergedBillsByOrderId = useMemo(
+    () => activeMergedBillBySourceOrderId(mergedBills),
+    [mergedBills]
+  );
   const canDeleteCustomers = ["Manager", "Admin"].includes(authSession?.role);
   const canManageSellers = authSession?.role === "Admin";
   const porkReceiving = usePorkReceiving({
     enabled: canManageReceiving,
+    historyLoadMonth: page === "dashboard" ? receivingDashboardMonth : "",
     products,
     receiver: {
       id: authSession?.sellerId || activeSeller.id,
@@ -393,6 +456,10 @@ export default function PorkPOSFrontend() {
     onSynced: markSynced,
     onError: markSyncError,
   });
+  const receivingWeightSummary = useMemo(
+    () => buildReceivingWeightChart(porkReceiving.receipts, receivingDashboardMonth),
+    [porkReceiving.receipts, receivingDashboardMonth]
+  );
   const navItems = [
     { id: "sell", label: "ขายใหม่", icon: ShoppingBasket },
     { id: "orders", label: "ติดตามบิล", icon: ClipboardList },
@@ -507,7 +574,6 @@ export default function PorkPOSFrontend() {
     sellerSalesData,
     paymentChartData,
     deliveryChartData,
-    hourlySalesData,
     productSalesData,
     totalKg,
     averageBill,
@@ -608,7 +674,10 @@ export default function PorkPOSFrontend() {
     setPriceCatalogError("");
     try {
       const result = await getSheetProducts(true);
-      const nextProducts = normalizeProducts(result.products || []);
+      // Price management must operate on rows that actually exist in Products.
+      // The sales catalog intentionally supplements missing defaults, but sending
+      // those synthetic rows to the bulk price endpoint makes the whole save fail.
+      const nextProducts = normalizeProducts(result.products || [], false);
       setPriceCatalogProducts(nextProducts);
       setPriceCatalogLoaded(true);
       setDraftPrices((current) => ({ ...buildDraftPrices(nextProducts), ...current }));
@@ -651,6 +720,12 @@ export default function PorkPOSFrontend() {
     if (Array.isArray(data.orders)) {
       setOrders(nextOrders);
     }
+    const mergedBillsSupported = Object.prototype.hasOwnProperty.call(data || {}, "mergedBills");
+    if (Array.isArray(data.mergedBills)) {
+      setMergedBills(normalizeMergedBills(data.mergedBills));
+    }
+    setMergedBillsMigrationRequired(data.mergedBillsMigrationRequired === true);
+    setMergedBillsBackendUnsupported(!mergedBillsSupported);
   }
 
   function applyLoginSellers(rows) {
@@ -701,7 +776,15 @@ export default function PorkPOSFrontend() {
     return "active";
   }
 
-  function markPaid(orderId) {
+  function reconcileMergedBillFromMutation(result) {
+    const updated = normalizeMergedBills(result?.mergedBill ? [result.mergedBill] : [])[0];
+    if (!updated) return;
+    setMergedBills((current) => normalizeMergedBills(current.map((bill) =>
+      bill.mergedBillId === updated.mergedBillId ? updated : bill
+    )));
+  }
+
+  async function markDelivered(orderId) {
     const order = orders.find((item) => item.orderId === orderId);
     if (order && !isOrderSynced(order)) {
       setSyncStatus((current) => ({ ...current, error: "รอให้บิลซิงก์กับ Google Sheets สำเร็จก่อนแก้สถานะ" }));
@@ -710,24 +793,13 @@ export default function PorkPOSFrontend() {
     const nextOrder = order
       ? {
           ...order,
-          paymentStatus: "paid",
-          orderStatus: getOrderStatus("paid", order.deliveryStatus),
+          deliveryStatus: "delivered",
+          orderStatus: getOrderStatus(order.paymentStatus, "delivered"),
         }
       : null;
 
-    setOrders((current) =>
-      current.map((order) => {
-        if (order.orderId !== orderId) return order;
-        return {
-          ...order,
-          paymentStatus: "paid",
-          orderStatus: getOrderStatus("paid", order.deliveryStatus),
-        };
-      })
-    );
-
     if (nextOrder) {
-      runSheetSync(() =>
+      const result = await runSheetSync(() =>
         updateSheetOrderStatus({
           orderId: nextOrder.orderId,
           paymentStatus: nextOrder.paymentStatus,
@@ -735,55 +807,156 @@ export default function PorkPOSFrontend() {
           orderStatus: nextOrder.orderStatus,
           expectedUpdatedAt: nextOrder.updatedAt,
         })
-      ).then((result) => {
-        if (!result?.updatedAt) return;
-        setOrders((current) => current.map((item) =>
-          item.orderId === nextOrder.orderId ? { ...item, updatedAt: result.updatedAt } : item
-        ));
-      });
+      );
+      if (!result?.updatedAt) return;
+      setOrders((current) => current.map((item) =>
+        item.orderId === nextOrder.orderId ? { ...nextOrder, updatedAt: result.updatedAt } : item
+      ));
+      reconcileMergedBillFromMutation(result);
     }
   }
 
-  function markDelivered(orderId) {
-    const order = orders.find((item) => item.orderId === orderId);
-    if (order && !isOrderSynced(order)) {
-      setSyncStatus((current) => ({ ...current, error: "รอให้บิลซิงก์กับ Google Sheets สำเร็จก่อนแก้สถานะ" }));
-      return;
+  async function recordOrderPayment(order, receivedAmount, clientRequestId) {
+    if (!order || !isOrderSynced(order)) {
+      throw new Error("รอให้บิลซิงก์กับ Google Sheets สำเร็จก่อนรับชำระ");
     }
-    const nextOrder = order
-      ? {
-          ...order,
-          deliveryStatus: "delivered",
-          orderStatus: getOrderStatus(order.paymentStatus, "delivered"),
-        }
-      : null;
+    try {
+      const result = await recordSheetOrderPayment({
+        orderId: order.orderId,
+        receivedAmount,
+        clientRequestId,
+        expectedUpdatedAt: order.updatedAt || "",
+      });
+      const canonicalOrder = normalizeOrders(result?.order ? [result.order] : [])[0];
+      if (!canonicalOrder) throw new Error("Backend ไม่ได้ส่งข้อมูลบิลที่อัปเดตกลับมา");
+      setOrders((current) => current.map((item) => (
+        String(item.orderId) === String(canonicalOrder.orderId)
+          ? { ...item, ...canonicalOrder, sheetSyncStatus: "synced", sheetSyncError: "" }
+          : item
+      )));
+      markSynced();
+      return { ...result, order: canonicalOrder };
+    } catch (error) {
+      if (error?.code === "SESSION_STALE") await expireStaleSession();
+      if (["ORDER_CONFLICT", "PAYMENT_VERSION_REQUIRED"].includes(error?.code)) {
+        try { applyInitialData(await getInitialData()); } catch (refreshError) { markSyncError(refreshError); }
+      }
+      markSyncError(error);
+      throw error;
+    }
+  }
 
-    setOrders((current) =>
-      current.map((order) => {
-        if (order.orderId !== orderId) return order;
+  async function mergeCustomerBills(customer, selectedOrders) {
+    if (!canManageMergedBills || !customer || selectedOrders.length < 2) return false;
+    setMergedBillBusy(true);
+    setMergedBillError("");
+    try {
+      const result = await mergeSheetCustomerBills({
+        customerId: customer.id,
+        clientRequestId: makeMergedBillRequestId(),
+        sourceOrders: selectedOrders.map((order) => ({
+          orderId: order.orderId,
+          expectedUpdatedAt: order.updatedAt || "",
+        })),
+      });
+      const persisted = normalizeMergedBills([result.mergedBill])[0];
+      if (!persisted) throw new Error("ข้อมูลบิลรวมที่บันทึกกลับมาไม่ครบ");
+      setMergedBills((current) => normalizeMergedBills([...current.filter((bill) => bill.mergedBillId !== persisted.mergedBillId), persisted]));
+      markSynced();
+      return true;
+    } catch (error) {
+      if (error?.code === "SESSION_STALE") {
+        await expireStaleSession();
+        return false;
+      }
+      if (shouldRefreshMergedBillData(error)) {
+        try {
+          applyInitialData(await getInitialData());
+          setMergedBillError("ข้อมูลบิลเปลี่ยนไปจากที่แสดง ระบบโหลดรายการล่าสุดแล้ว กรุณาเลือกบิลเพื่อรวมใหม่");
+        } catch (refreshError) {
+          setMergedBillError(refreshError?.message || "โหลดข้อมูลบิลล่าสุดไม่สำเร็จ");
+          markSyncError(refreshError);
+        }
+      } else {
+        setMergedBillError(error?.message || "สร้างบิลรวมไม่สำเร็จ");
+      }
+      markSyncError(error);
+      return false;
+    } finally {
+      setMergedBillBusy(false);
+    }
+  }
+
+  async function setMergedBillPaymentStatus(mergedBill, paymentStatus) {
+    if (!canManageMergedBills || !mergedBill) return false;
+    setMergedBillBusy(true);
+    setMergedBillError("");
+    try {
+      const result = await updateSheetMergedBillStatus({
+        mergedBillId: mergedBill.mergedBillId,
+        paymentStatus,
+        expectedUpdatedAt: mergedBill.updatedAt || "",
+      });
+      const updated = normalizeMergedBills([result.mergedBill])[0];
+      if (!updated) throw new Error("ข้อมูลสถานะบิลรวมที่บันทึกกลับมาไม่ครบ");
+      setMergedBills((current) => normalizeMergedBills(current.map((bill) => bill.mergedBillId === updated.mergedBillId ? updated : bill)));
+      const sourceOrdersById = new Map((result.sourceOrders || []).map((order) => [String(order.orderId || ""), order]));
+      const affectedOrderIds = new Set(result.affectedOrderIds || result.paidOrderIds || []);
+      setOrders((current) => current.map((order) => {
+        const source = sourceOrdersById.get(String(order.orderId || ""));
+        if (source) return { ...order, ...source };
+        if (!affectedOrderIds.has(order.orderId)) return order;
         return {
           ...order,
-          deliveryStatus: "delivered",
-          orderStatus: getOrderStatus(order.paymentStatus, "delivered"),
+          paymentStatus,
+          orderStatus: getOrderStatus(paymentStatus, order.deliveryStatus),
+          updatedAt: updated.updatedAt,
         };
-      })
-    );
+      }));
+      markSynced();
+      return true;
+    } catch (error) {
+      if (shouldRefreshMergedBillData(error)) {
+        try {
+          applyInitialData(await getInitialData());
+        } catch (refreshError) {
+          markSyncError(refreshError);
+        }
+      }
+      setMergedBillError(error?.message || (paymentStatus === "paid" ? "ชำระบิลรวมไม่สำเร็จ" : "ยกเลิกการชำระบิลรวมไม่สำเร็จ"));
+      markSyncError(error);
+      return false;
+    } finally {
+      setMergedBillBusy(false);
+    }
+  }
 
-    if (nextOrder) {
-      runSheetSync(() =>
-        updateSheetOrderStatus({
-          orderId: nextOrder.orderId,
-          paymentStatus: nextOrder.paymentStatus,
-          deliveryStatus: nextOrder.deliveryStatus,
-          orderStatus: nextOrder.orderStatus,
-          expectedUpdatedAt: nextOrder.updatedAt,
-        })
-      ).then((result) => {
-        if (!result?.updatedAt) return;
-        setOrders((current) => current.map((item) =>
-          item.orderId === nextOrder.orderId ? { ...item, updatedAt: result.updatedAt } : item
-        ));
+  function markMergedBillPaid(mergedBill) {
+    return setMergedBillPaymentStatus(mergedBill, "paid");
+  }
+
+  function reverseMergedBillPayment(mergedBill) {
+    return setMergedBillPaymentStatus(mergedBill, "unpaid");
+  }
+
+  async function cancelMergedBill(mergedBill) {
+    if (!canManageMergedBills || !mergedBill) return;
+    setMergedBillBusy(true);
+    setMergedBillError("");
+    try {
+      const result = await cancelSheetMergedBill({
+        mergedBillId: mergedBill.mergedBillId,
+        expectedUpdatedAt: mergedBill.updatedAt || "",
       });
+      setMergedBills((current) => normalizeMergedBills(current.map((bill) => bill.mergedBillId === mergedBill.mergedBillId
+        ? { ...bill, status: result.status || "cancelled", updatedAt: result.updatedAt || bill.updatedAt }
+        : bill)));
+      markSynced();
+    } catch (error) {
+      setMergedBillError(error?.message || "ยกเลิกบิลรวมไม่สำเร็จ");
+      markSyncError(error);
+    } finally {
+      setMergedBillBusy(false);
     }
   }
 
@@ -798,6 +971,21 @@ export default function PorkPOSFrontend() {
   async function updateSavedOrder(orderId, committedItems) {
     const currentOrder = orders.find((order) => order.orderId === orderId);
     if (!currentOrder) return;
+    const mergedBill = activeMergedBillsByOrderId.get(String(orderId));
+    if (mergedBill?.paymentStatus === "paid") {
+      setSyncStatus((current) => ({
+        ...current,
+        error: `ไม่สามารถแก้ไขได้ เพราะบิลนี้อยู่ใน ${mergedBill.mergedBillId} ที่ชำระแล้ว`,
+      }));
+      return;
+    }
+    if (mergedBill && !canManageMergedBills) {
+      setSyncStatus((current) => ({
+        ...current,
+        error: "บิลนี้อยู่ในบิลรวม ต้องใช้สิทธิ์ Manager หรือ Admin เพื่อแก้ไข",
+      }));
+      return;
+    }
     if (!isOrderSynced(currentOrder)) {
       setSyncStatus((current) => ({ ...current, error: "รอให้บิลซิงก์กับ Google Sheets สำเร็จก่อนบันทึกแก้ไข" }));
       return;
@@ -811,14 +999,14 @@ export default function PorkPOSFrontend() {
     const nextItems = (Array.isArray(committedItems) ? committedItems : currentOrder.items || [])
       .map((item) => {
         if (Array.isArray(committedItems)) {
-          const amount = Number(item.amount || 0);
+          const amount = roundOrderLineAmount(item.amount);
           const price = Number(item.price || 0);
           const weight = Math.round((Number(item.weight || 0) + Number.EPSILON) * 1_000) / 1_000;
           return { ...item, amount, price, weight };
         }
         const amountInput = document.getElementById(`edit-order-item-${orderId}-${item.productId}`);
         const cleanAmount = amountInput ? amountInput.value.replace(/[^0-9.]/g, "") : String(item.amount || 0);
-        const amount = Number(cleanAmount || 0);
+        const amount = roundOrderLineAmount(cleanAmount);
         const price = Number(item.price || 0);
         return {
           ...item,
@@ -857,7 +1045,11 @@ export default function PorkPOSFrontend() {
       let persistedOrder = nextOrder;
       if (sheetsEnabled) {
         const result = await updateSheetOrder(nextOrder);
-        persistedOrder = { ...nextOrder, updatedAt: result.updatedAt || nextOrder.updatedAt };
+        const canonicalOrder = normalizeOrders(result?.order ? [result.order] : [])[0];
+        persistedOrder = canonicalOrder
+          ? { ...nextOrder, ...canonicalOrder }
+          : { ...nextOrder, updatedAt: result.updatedAt || nextOrder.updatedAt };
+        reconcileMergedBillFromMutation(result);
         markSynced();
       }
 
@@ -1119,7 +1311,7 @@ export default function PorkPOSFrontend() {
 
   function goToFreshSale() {
     resetSaleCustomerToGeneral({ clearOrderLines: true });
-    setPaymentStatus("paid");
+    setCheckoutCashReceived("");
     setDeliveryStatus("pickup");
     setDeliveryAddress("");
     setOrderNote("");
@@ -1204,47 +1396,61 @@ export default function PorkPOSFrontend() {
     }
   }
 
-  function saveAllDraftPrices() {
-    const nextDraftPrices = products.reduce((draft, product) => {
+  async function saveAllDraftPrices() {
+    if (priceSaveBusy) return;
+
+    const catalogProducts = priceCatalogProducts.length > 0 ? priceCatalogProducts : products;
+    const nextDraftPrices = catalogProducts.reduce((draft, product) => {
       draft[product.id] = readDraftPrice(product.id);
       return draft;
     }, {});
 
-    const nextProducts = products.map((product) => ({
+    const nextProducts = catalogProducts.map((product) => ({
       ...product,
       price: Number(nextDraftPrices[product.id] || product.price || 0),
     }));
 
     setDraftPrices(nextDraftPrices);
-    setProducts((current) =>
-      current.map((product) => ({
-        ...product,
-        price: Number(nextDraftPrices[product.id] || product.price || 0),
-      }))
-    );
+    setPriceCatalogError("");
+    setPriceSaveBusy(true);
+    const priceUpdates = nextProducts.map((product) => ({
+      productId: product.id,
+      newPrice: product.price,
+    }));
 
-    runSheetSync(async () => {
-      const priceUpdates = nextProducts.map((product) => ({
-        productId: product.id,
-        newPrice: product.price,
-      }));
-      try {
-        return await updateSheetProductPrices(priceUpdates);
-      } catch (error) {
-        if (error?.code !== "UNKNOWN_ACTION") throw error;
-        return Promise.all(
-          nextProducts.map((product) =>
-          updateSheetProductPrice({
-            productId: product.id,
-            name: product.name,
-            imageKey: product.imageKey,
-            newPrice: product.price,
-            changedBy: activeSeller.name,
-          })
-          )
-        );
+    try {
+      const result = await runSheetSync(async () => {
+        try {
+          return await updateSheetProductPrices(priceUpdates);
+        } catch (error) {
+          if (error?.code !== "UNKNOWN_ACTION") throw error;
+          return Promise.all(
+            nextProducts.map((product) => updateSheetProductPrice({
+              productId: product.id,
+              name: product.name,
+              imageKey: product.imageKey,
+              newPrice: product.price,
+              changedBy: activeSeller.name,
+            }))
+          );
+        }
+      });
+
+      if (!result) {
+        setPriceCatalogError("บันทึกราคาไม่สำเร็จ กรุณาลองใหม่");
+        return;
       }
-    });
+
+      const priceById = new Map(nextProducts.map((product) => [product.id, product.price]));
+      setProducts((current) => current.map((product) => (
+        priceById.has(product.id) ? { ...product, price: priceById.get(product.id) } : product
+      )));
+      setPriceCatalogProducts((current) => current.map((product) => (
+        priceById.has(product.id) ? { ...product, price: priceById.get(product.id) } : product
+      )));
+    } finally {
+      setPriceSaveBusy(false);
+    }
   }
 
   function readDraftPrice(productId) {
@@ -1427,7 +1633,7 @@ export default function PorkPOSFrontend() {
           onRemoveProduct: removeProductFromOrder,
           onClearLine: clearOrderLine,
         }}
-        totals={{ subtotal, roundingAmount, netTotal }}
+        totals={{ subtotal, netTotal }}
         renderProductImage={(product) => (
           <ProductImage
             type={product.imageKey}
@@ -1476,8 +1682,10 @@ export default function PorkPOSFrontend() {
             imageUrl={product.imageUrl}
           />
         )}
-        paymentStatus={paymentStatus}
-        onPaymentStatusChange={setPaymentStatus}
+        paymentStatus={checkoutPaymentSummary.paymentStatus}
+        cashReceived={checkoutCashReceived}
+        onCashReceivedChange={setCheckoutCashReceived}
+        paymentSummary={checkoutPaymentSummary}
         deliveryStatus={deliveryStatus}
         onDeliveryStatusChange={setDeliveryStatus}
         deliveryAddress={deliveryAddress}
@@ -1486,8 +1694,6 @@ export default function PorkPOSFrontend() {
         onOrderNoteChange={setOrderNote}
         receiptSurface={<ReceiptSurface ref={receiptRef} receipt={receiptSnapshot || buildCheckoutReceipt(orderId)} />}
         netTotal={netTotal}
-        subtotal={subtotal}
-        roundingAmount={roundingAmount}
         renderStatusBadge={(value) => <StatusBadge value={value} />}
         onSaveOrder={saveOrder}
         orderSaving={saveOrderBusy}
@@ -1522,6 +1728,8 @@ export default function PorkPOSFrontend() {
           selectedViewOrderId,
           updatingOrderId,
           syncError: syncStatus.error,
+          activeMergedBillsByOrderId,
+          canManageMergedBills,
         }}
         receipt={{
           surface: <ReceiptSurface ref={receiptRef} receipt={receiptSnapshot} />,
@@ -1533,7 +1741,7 @@ export default function PorkPOSFrontend() {
         actions={{
           goToFreshSale,
           retrySync: retrySyncOrder,
-          markPaid,
+          recordPayment: recordOrderPayment,
           markDelivered,
           openOrder: openSavedOrder,
           closeOrder: closeSavedOrder,
@@ -1564,6 +1772,7 @@ export default function PorkPOSFrontend() {
         onCopyPreviousPrices={copyLastWeekPrices}
         onSaveAllPrices={saveAllDraftPrices}
         onSaveProductPrice={updateProductPrice}
+        priceSaveBusy={priceSaveBusy}
         catalogLoading={priceCatalogLoading}
         catalogError={priceCatalogError}
         onRetryCatalog={() => loadPriceCatalog(true)}
@@ -1597,6 +1806,9 @@ export default function PorkPOSFrontend() {
           setPage("orders");
         }}
         customers={customers}
+        mergedBills={mergedBills}
+        mergedBillsMigrationRequired={mergedBillsMigrationRequired}
+        mergedBillsBackendUnsupported={mergedBillsBackendUnsupported}
         generalCustomerId={GENERAL_CUSTOMER_ID}
         onOpenCustomerOrder={(order) => {
           setSelectedOrderDate(getOrderDateKey(order));
@@ -1610,8 +1822,26 @@ export default function PorkPOSFrontend() {
         sellerSalesData={sellerSalesData}
         paymentChartData={paymentChartData}
         deliveryChartData={deliveryChartData}
-        hourlySalesData={hourlySalesData}
+        canManageReceiving={canManageReceiving}
+        receivingWeightSummary={receivingWeightSummary}
+        receivingLoading={porkReceiving.loadingMonth === receivingDashboardMonth}
+        receivingError={porkReceiving.historyError}
+        receivingMonth={receivingDashboardMonth}
+        onOpenReceiving={() => {
+          porkReceiving.setTab("history");
+          setPage("receiving");
+        }}
         orders={orders}
+        canManageMergedBills={canManageMergedBills}
+        onMergeBills={mergeCustomerBills}
+        onMarkMergedBillPaid={markMergedBillPaid}
+        onReverseMergedBillPayment={reverseMergedBillPayment}
+        onCancelMergedBill={cancelMergedBill}
+        onPrintMergedBill={printMergedBill}
+        onExportMergedBillPdf={exportMergedBillPdf}
+        mergedBillBusy={mergedBillBusy || mergedBillReceiptBusy}
+        mergedBillError={mergedBillError || mergedBillReceiptError}
+        mergedBillReceiptSurface={<MergedBillReceiptSurface ref={mergedBillReceiptRef} mergedBill={mergedBillReceiptSnapshot} />}
         renderStatusBadge={(value) => <StatusBadge key={value} value={value} />}
       />
     );

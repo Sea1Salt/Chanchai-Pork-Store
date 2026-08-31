@@ -45,8 +45,24 @@ export async function updateOrderStatus(payload) {
   return request("updateOrderStatus", payload);
 }
 
+export async function recordOrderPayment({ orderId, receivedAmount, clientRequestId, expectedUpdatedAt }) {
+  return request("recordOrderPayment", { orderId, receivedAmount, clientRequestId, expectedUpdatedAt });
+}
+
 export async function deleteOrder({ orderId, expectedUpdatedAt }) {
   return request("deleteOrder", { orderId, expectedUpdatedAt });
+}
+
+export async function mergeCustomerBills({ customerId, sourceOrders, clientRequestId }) {
+  return request("mergeCustomerBills", { customerId, sourceOrders, clientRequestId });
+}
+
+export async function updateMergedBillStatus({ mergedBillId, paymentStatus, expectedUpdatedAt }) {
+  return request("updateMergedBillStatus", { mergedBillId, paymentStatus, expectedUpdatedAt });
+}
+
+export async function cancelMergedBill({ mergedBillId, expectedUpdatedAt }) {
+  return request("cancelMergedBill", { mergedBillId, expectedUpdatedAt });
 }
 
 export async function getPorkReceipts(month) {

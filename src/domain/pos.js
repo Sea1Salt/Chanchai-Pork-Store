@@ -215,12 +215,21 @@ export function getOrderLineDrivers(line = {}) {
   return parseNumericExpression(line.price) > 0 ? ["price"] : [];
 }
 
-export function calculateOrderLine(line = {}) {
+export function roundOrderLineAmount(value) {
+  const amount = Number(value || 0);
+  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  const tolerance = Number.EPSILON * Math.max(1, Math.abs(amount)) * 8;
+  return Math.floor(amount + 0.5 + tolerance);
+}
+
+export function calculateOrderLine(line = {}, { roundAmount = false } = {}) {
   const drivers = getOrderLineDrivers(line);
   let amount = parseNumericExpression(line.amount);
   let weight = parseNumericExpression(line.weight);
   let price = parseNumericExpression(line.price);
   let mode = "manual";
+
+  if (roundAmount) amount = roundOrderLineAmount(amount);
 
   if (drivers.includes("amount") && drivers.includes("price")) {
     mode = "amount-price";
@@ -233,8 +242,13 @@ export function calculateOrderLine(line = {}) {
     price = amount > 0 && weight > 0 ? amount / weight : 0;
   }
 
+  if (roundAmount) amount = roundOrderLineAmount(amount);
   weight = Math.round((weight + Number.EPSILON) * 1_000) / 1_000;
   return { amount, weight, price, mode, drivers };
+}
+
+export function calculateSalesOrderLine(line = {}) {
+  return calculateOrderLine(line, { roundAmount: true });
 }
 
 export {
@@ -303,6 +317,15 @@ export function normalizeOrders(rows = []) {
     deliveryAddress: String(order.deliveryAddress || ""),
     note: String(order.note || ""),
     total: Number(order.total || 0),
+    ...(Object.prototype.hasOwnProperty.call(order, "cashReceived") && order.cashReceived !== "" && order.cashReceived != null
+      ? { cashReceived: Number(order.cashReceived || 0) }
+      : {}),
+    ...(Object.prototype.hasOwnProperty.call(order, "changeAmount") && order.changeAmount !== "" && order.changeAmount != null
+      ? { changeAmount: Number(order.changeAmount || 0) }
+      : {}),
+    ...(Object.prototype.hasOwnProperty.call(order, "outstandingAmount") && order.outstandingAmount !== "" && order.outstandingAmount != null
+      ? { outstandingAmount: Number(order.outstandingAmount || 0) }
+      : {}),
     items: (order.items || []).map((item) => ({
       ...item,
       productId: String(item.productId || ""),
@@ -349,6 +372,11 @@ export function getOrderDateKey(order) {
   const idDate = String(order.orderId || "").match(/(\d{4})(\d{2})(\d{2})/);
   if (idDate) return `${idDate[1]}-${idDate[2]}-${idDate[3]}`;
   return formatDateKey(new Date());
+}
+
+export function getOrderTimeLabel(order) {
+  const time = String(order?.time || "").trim();
+  return time === "ตอนนี้" ? "" : time;
 }
 
 export function formatOrderDatePart(dateInput = new Date()) {
@@ -504,9 +532,13 @@ export function getBillTotals(subtotalValue, savedTotal) {
   const subtotal = normalizeSignedZero(Number.isFinite(parsedSubtotal) ? parsedSubtotal : 0);
   const hasSavedTotal = savedTotal !== undefined && savedTotal !== null && savedTotal !== "";
   const parsedSavedTotal = Number(savedTotal || 0);
+  const nearestWhole = Math.round(subtotal);
+  const defaultTotal = Math.abs(subtotal - nearestWhole) <= getCurrencyTolerance(subtotal)
+    ? nearestWhole
+    : subtotal;
   const total = normalizeSignedZero(hasSavedTotal && Number.isFinite(parsedSavedTotal)
     ? parsedSavedTotal
-    : Math.ceil(subtotal - getCurrencyTolerance(subtotal)));
+    : defaultTotal);
   return { subtotal, total, ...getBillRounding(subtotal, total) };
 }
 

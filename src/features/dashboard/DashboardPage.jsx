@@ -1,5 +1,6 @@
 import React from "react";
 import {
+  ArrowRight,
   BarChart3,
   CheckCircle2,
   ReceiptText,
@@ -9,8 +10,11 @@ import {
 } from "lucide-react";
 import { AppShell, CardBlock, DashCard, PageTitle, SegmentedControl } from "@/components/pos/common";
 import { BarChart, DonutChart, HorizontalStatusChart, MiniLineChart } from "@/components/pos/charts";
-import { formatThaiDate, getOrderDateKey } from "@/domain/pos";
+import { formatThaiDate, getOrderDateKey, getOrderTimeLabel } from "@/domain/pos";
 import CustomerBillMonitor from "@/features/dashboard/components/CustomerBillMonitor";
+import DashboardScrollArea from "@/features/dashboard/components/DashboardScrollArea";
+import ReceivingWeightChart from "@/features/dashboard/components/ReceivingWeightChart";
+import { getOrderPaymentSummary } from "@/features/payments/orderPayments";
 
 function MonthlySalesGrid({ data, onSelectMonth }) {
   const maxValue = Math.max(...data.map((item) => item.total), 1);
@@ -55,7 +59,7 @@ function MonthlySalesGrid({ data, onSelectMonth }) {
   );
 }
 
-function OrderCompactList({ orders, emptyText, tone = "red", renderStatusBadge }) {
+function OrderCompactList({ orders, emptyText, tone = "red", renderStatusBadge, customerFirst = false }) {
   const toneClass = tone === "orange" ? "text-[#F59E0B]" : "text-[#96342F]";
   if (orders.length === 0) {
     return <p className="rounded-lg border border-dashed p-2.5 text-center text-[10px] text-[#777] sm:rounded-xl sm:p-4 sm:text-xs lg:rounded-2xl lg:p-6 lg:text-sm">{emptyText}</p>;
@@ -67,15 +71,17 @@ function OrderCompactList({ orders, emptyText, tone = "red", renderStatusBadge }
         <div key={order.orderId} className="rounded-lg border border-[#ECECEC] p-2 sm:rounded-xl sm:p-3 lg:rounded-2xl lg:p-4">
           <div className="flex items-start justify-between gap-2 lg:gap-3">
             <div>
-              <b className="text-[10px] sm:text-xs lg:text-base">{order.orderId}</b>
+              <b className="text-[10px] sm:text-xs lg:text-base">
+                {customerFirst ? order.customerName || "ลูกค้าทั่วไป" : order.orderId}
+              </b>
               <p className="mt-px text-[8px] text-[#777] sm:mt-0.5 sm:text-[10px] lg:mt-1 lg:text-sm">
-                {order.customerName} · {formatThaiDate(getOrderDateKey(order))}
+                {customerFirst ? order.orderId : order.customerName || "ลูกค้าทั่วไป"} · {formatThaiDate(getOrderDateKey(order))}
               </p>
-              <p className="mt-px text-[8px] text-[#999] sm:mt-0.5 sm:text-[9px] lg:mt-1 lg:text-xs">{order.seller} · {order.time}</p>
+              <p className="mt-px text-[8px] text-[#999] sm:mt-0.5 sm:text-[9px] lg:mt-1 lg:text-xs">
+                {customerFirst ? order.seller : [order.seller, getOrderTimeLabel(order)].filter(Boolean).join(" · ")}
+              </p>
             </div>
-            <p className={`text-right text-sm font-black sm:text-base lg:text-xl ${toneClass}`}>
-              ฿{Number(order.total || 0).toLocaleString()}
-            </p>
+            <div className="text-right"><p className={`text-sm font-black sm:text-base lg:text-xl ${toneClass}`}>฿{Number(customerFirst ? getOrderPaymentSummary(order).outstandingAmount : order.total || 0).toLocaleString()}</p>{customerFirst && <p className="text-[8px] text-[#777] sm:text-[10px]">ยอดค้าง</p>}</div>
           </div>
           <div className="mt-1 flex flex-wrap gap-1 sm:mt-2 sm:gap-1.5 lg:mt-3 lg:gap-2">
             {renderStatusBadge(order.paymentStatus)}
@@ -98,6 +104,9 @@ export default function DashboardPage({
   salesHeatmapData,
   onSelectOrderDate,
   customers,
+  mergedBills,
+  mergedBillsMigrationRequired,
+  mergedBillsBackendUnsupported,
   generalCustomerId,
   onOpenCustomerOrder,
   productSalesData,
@@ -107,22 +116,40 @@ export default function DashboardPage({
   sellerSalesData,
   paymentChartData,
   deliveryChartData,
-  hourlySalesData,
+  canManageReceiving,
+  receivingWeightSummary,
+  receivingLoading,
+  receivingError,
+  receivingMonth,
+  onOpenReceiving,
   orders,
+  canManageMergedBills,
+  onMergeBills,
+  onMarkMergedBillPaid,
+  onReverseMergedBillPayment,
+  onCancelMergedBill,
+  onPrintMergedBill,
+  onExportMergedBillPdf,
+  mergedBillBusy,
+  mergedBillError,
+  mergedBillReceiptSurface,
   renderStatusBadge,
 }) {
-  const compactOrders = (list, emptyText, tone) => (
+  const compactOrders = (list, emptyText, tone, customerFirst = false) => (
     <OrderCompactList
       orders={list}
       emptyText={emptyText}
       tone={tone}
       renderStatusBadge={renderStatusBadge}
+      customerFirst={customerFirst}
     />
   );
 
   return (
     <AppShell {...appShellProps}>
-      <PageTitle title="Dashboard" subtitle="สรุปยอดขาย ลูกค้า สินค้า เงินค้าง งานส่ง น้ำหนัก และผลกระทบราคา" compact dense />
+      <div className="mb-2 sm:mb-3 lg:mb-4">
+        <PageTitle title="Dashboard" subtitle="สรุปยอดขาย ลูกค้า สินค้า เงินค้าง งานส่ง น้ำหนัก และผลกระทบราคา" compact dense />
+      </div>
 
       <div className="grid grid-cols-2 gap-1.5 sm:gap-2.5 md:grid-cols-3 xl:grid-cols-6 lg:gap-4">
         <DashCard label="ยอดขายรวม" value={`฿${dashboard.totalSales.toLocaleString()}`} icon={BarChart3} color="#96342F" />
@@ -130,11 +157,11 @@ export default function DashboardPage({
         <DashCard label="ยอดยังไม่จ่าย" value={`฿${dashboard.unpaidTotal.toLocaleString()}`} icon={XCircle} color="#DC2626" />
         <DashCard label="รอจัดส่ง" value={dashboard.pendingCount} icon={Truck} color="#F59E0B" />
         <DashCard label="เฉลี่ยต่อบิล" value={`฿${averageBill.toLocaleString()}`} icon={ReceiptText} color="#8B5CF6" />
-        <DashCard label="น้ำหนักรวม" value={`${totalKg.toFixed(2)} กก.`} icon={Scale} color="#2563EB" />
+        <DashCard label="น้ำหนักรวม" value={`${totalKg.toFixed(3)} กก.`} icon={Scale} color="#2563EB" valueClassName="text-sm tracking-[-0.03em] tabular-nums sm:text-base lg:text-xl" />
       </div>
 
-      <div className="mt-3 grid items-start gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(400px,0.9fr)]">
-        <CardBlock compact
+      <div className="mt-3 grid items-stretch gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(400px,0.9fr)]">
+        <CardBlock compact className="h-full"
           title={dashboardRange === "daily" ? "ยอดขายรายวัน" : dashboardRange === "monthly" ? "ยอดขายรายเดือน" : "ยอดขายรายปี"}
           action={
             <SegmentedControl
@@ -147,53 +174,103 @@ export default function DashboardPage({
         >
           <MiniLineChart data={salesTrendData} />
         </CardBlock>
-        <CardBlock compact title="ยอดขายรายเดือน">
+        <CardBlock compact className="h-full" title="ยอดขายรายเดือน">
           <MonthlySalesGrid data={salesHeatmapData} onSelectMonth={onSelectOrderDate} />
         </CardBlock>
       </div>
 
-      <div className="mt-3 grid gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[1fr_1fr]">
+      <div className="mt-3 grid items-stretch gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[1fr_1fr]">
         <CustomerBillMonitor
           customers={customers}
           orders={orders}
+          mergedBills={mergedBills}
+          mergedBillsMigrationRequired={mergedBillsMigrationRequired}
+          mergedBillsBackendUnsupported={mergedBillsBackendUnsupported}
           generalCustomerId={generalCustomerId}
           renderStatusBadge={renderStatusBadge}
           onOpenOrder={onOpenCustomerOrder}
+          canManageMergedBills={canManageMergedBills}
+          onMergeBills={onMergeBills}
+          onMarkMergedBillPaid={onMarkMergedBillPaid}
+          onReverseMergedBillPayment={onReverseMergedBillPayment}
+          onCancelMergedBill={onCancelMergedBill}
+          onPrintMergedBill={onPrintMergedBill}
+          onExportMergedBillPdf={onExportMergedBillPdf}
+          mergedBillBusy={mergedBillBusy}
+          mergedBillError={mergedBillError}
         />
-        <CardBlock compact title="Top สินค้าขายดี">
-          <BarChart data={productSalesData.slice(0, 8)} valuePrefix="฿" color="#742622" subLabel="ครั้ง" showKg />
+        <CardBlock compact className="h-full" title="Top สินค้าขายดี">
+          <DashboardScrollArea label="รายการสินค้าขายดี">
+            <BarChart data={productSalesData.slice(0, 8)} valuePrefix="฿" color="#742622" subLabel="ครั้ง" showKg />
+          </DashboardScrollArea>
         </CardBlock>
       </div>
 
-      <div className="mt-3 grid gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[0.9fr_1.1fr]">
-        <CardBlock compact title="ยอดค้างชำระ">
-          {compactOrders(unpaidOrders, "ไม่มีบิลค้างชำระ", "red")}
+      <div className="mt-3 grid items-stretch gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[0.9fr_1.1fr]">
+        <CardBlock compact className="h-full" title="ยอดค้างชำระ">
+          <DashboardScrollArea label="รายการบิลค้างชำระ">
+            {compactOrders(unpaidOrders, "ไม่มีบิลค้างชำระ", "red", true)}
+          </DashboardScrollArea>
         </CardBlock>
-        <CardBlock compact title="สถานะจัดส่งวันนี้">
+        <CardBlock compact className="h-full" title="สถานะจัดส่งวันนี้">
           <div className="space-y-2 sm:space-y-5">
             <HorizontalStatusChart data={todayDeliveryChartData} />
-            {compactOrders(pendingDeliveryOrders, "วันนี้ไม่มีรายการรอจัดส่ง", "orange")}
+            <DashboardScrollArea label="รายการรอจัดส่งวันนี้" size="short">
+              {compactOrders(pendingDeliveryOrders, "วันนี้ไม่มีรายการรอจัดส่ง", "orange")}
+            </DashboardScrollArea>
           </div>
         </CardBlock>
       </div>
 
-      <div className="mt-3 grid gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[1.1fr_0.9fr]">
-        <CardBlock compact title="ยอดขายแยกตามผู้ขาย">
-          <BarChart data={sellerSalesData} valuePrefix="฿" color="#96342F" subLabel="บิล" />
+      <div className="mt-3 grid items-stretch gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+        <CardBlock compact className="h-full" title="ยอดขายแยกตามผู้ขาย">
+          <DashboardScrollArea label="ยอดขายแยกตามผู้ขาย">
+            <BarChart data={sellerSalesData} valuePrefix="฿" color="#96342F" subLabel="บิล" />
+          </DashboardScrollArea>
         </CardBlock>
-        <CardBlock compact title="จ่ายแล้ว / ยังไม่จ่าย">
-          <DonutChart data={paymentChartData} centerLabel="ยอดรวม" centerValue={`฿${dashboard.totalSales.toLocaleString()}`} />
-        </CardBlock>
+        <div className="grid h-full gap-3 lg:gap-6">
+          <CardBlock compact title="จ่ายแล้ว / ยังไม่จ่าย">
+            <DonutChart data={paymentChartData} centerLabel="ยอดรวม" centerValue={`฿${dashboard.totalSales.toLocaleString()}`} />
+          </CardBlock>
+          <CardBlock compact title="สถานะจัดส่งทั้งหมด">
+            <DonutChart
+              data={deliveryChartData}
+              centerLabel="รวมทั้งหมด"
+              centerValue={`${deliveryChartData.reduce((sum, item) => sum + item.value, 0).toLocaleString()} บิล`}
+              valuePrefix=""
+              valueSuffix=" บิล"
+            />
+          </CardBlock>
+        </div>
       </div>
 
-      <div className="mt-3 grid gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[1fr_1fr]">
-        <CardBlock compact title="สถานะจัดส่งทั้งหมด">
-          <HorizontalStatusChart data={deliveryChartData} />
-        </CardBlock>
-        <CardBlock compact title="ยอดขายตามเวลา">
-          <MiniLineChart data={hourlySalesData} />
-        </CardBlock>
-      </div>
+      {canManageReceiving && (
+        <div className="mt-3 lg:mt-6">
+          <CardBlock
+            compact
+            title="รับหมูเดือนนี้"
+            action={(
+              <button
+                type="button"
+                onClick={onOpenReceiving}
+                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-[#D9AAA6] px-2.5 text-[10px] font-black text-[#96342F] transition hover:bg-[#FCF8F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#96342F] focus-visible:ring-offset-2"
+              >
+                ดูประวัติ <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            )}
+          >
+            <ReceivingWeightChart
+              summary={receivingWeightSummary}
+              loading={receivingLoading}
+              error={receivingError}
+              monthKey={receivingMonth}
+              onOpenReceiving={onOpenReceiving}
+            />
+          </CardBlock>
+        </div>
+      )}
+
+      {mergedBillReceiptSurface}
 
     </AppShell>
   );

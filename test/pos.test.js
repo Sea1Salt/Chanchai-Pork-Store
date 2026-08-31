@@ -5,6 +5,7 @@ import vm from "node:vm";
 import {
   buildCalendarDays,
   calculateOrderLine,
+  calculateSalesOrderLine,
   commitNumericExpression,
   countCustomerCategories,
   customerMatchesCategoryFilter,
@@ -21,13 +22,16 @@ import {
   limitExpressionFractionDigits,
   parseAmountExpression,
   parseSavedProductIds,
+  roundOrderLineAmount,
 } from "../src/domain/pos.js";
 import {
   buildReceiptItems,
-  floorReceiptTotal,
+  calculateReceiptLine,
+  floorReceiptLineAmount,
   getNextReceiptId,
   getReceiptDateKey,
   limitReceiptWeightInput,
+  normalizeReceiptAmountInput,
   normalizePorkReceipts,
   receiptItemsAreValid,
   roundReceiptWeight,
@@ -68,6 +72,8 @@ test("numeric expression commit preserves empty and zero and rounds valid totals
   assert.deepEqual(commitNumericExpression("   ", 3), { ok: true, value: "", number: 0 });
   assert.deepEqual(commitNumericExpression("0", 3), { ok: true, value: "0", number: 0 });
   assert.deepEqual(commitNumericExpression("1.23456", 3), { ok: true, value: "1.235", number: 1.235 });
+  assert.deepEqual(commitNumericExpression("264.49", 0), { ok: true, value: "264", number: 264 });
+  assert.deepEqual(commitNumericExpression("264.50", 0), { ok: true, value: "265", number: 265 });
   assert.deepEqual(commitNumericExpression("100+", 3), { ok: false, value: "100+", number: 0 });
 });
 
@@ -173,7 +179,7 @@ test("order ids increment within the selected date", () => {
   assert.equal(getNextOrderId(orders, date), "ORD-20260705-004");
 });
 
-test("bill totals keep whole baht unchanged and round fractional baht up", () => {
+test("bill totals keep the sum of already-rounded line amounts unchanged", () => {
   assert.deepEqual(getBillTotals(500), {
     subtotal: 500,
     total: 500,
@@ -182,9 +188,9 @@ test("bill totals keep whole baht unchanged and round fractional baht up", () =>
   });
   assert.deepEqual(getBillTotals(500.4), {
     subtotal: 500.4,
-    total: 501,
-    roundingAmount: 0.6,
-    roundingDirection: "up",
+    total: 500.4,
+    roundingAmount: 0,
+    roundingDirection: "none",
   });
 });
 
@@ -222,17 +228,53 @@ test("receipt totals preserve an explicit legacy rounded-down total", () => {
   });
 });
 
-test("receipt totals report upward rounding for explicit and newly calculated totals", () => {
+test("receipt totals preserve a legacy saved adjustment but do not create a new one", () => {
   const items = [{ amount: 400.25 }, { amount: 100.15 }];
-  const expected = {
+  const legacyExpected = {
     subtotal: 500.4,
     total: 501,
     roundingAmount: 0.6,
     roundingDirection: "up",
   };
 
-  assert.deepEqual(getReceiptTotals(items, 501), expected);
-  assert.deepEqual(getReceiptTotals(items), expected);
+  assert.deepEqual(getReceiptTotals(items, 501), legacyExpected);
+  assert.deepEqual(getReceiptTotals(items), {
+    subtotal: 500.4,
+    total: 500.4,
+    roundingAmount: 0,
+    roundingDirection: "none",
+  });
+});
+
+test("sales line amounts use half-up rounding while receiving calculations stay decimal", () => {
+  assert.equal(roundOrderLineAmount(264.49), 264);
+  assert.equal(roundOrderLineAmount(264.5), 265);
+  assert.equal(roundOrderLineAmount(264.96), 265);
+  assert.equal(roundOrderLineAmount(500.00000000000006), 500);
+
+  const line = { amount: "", weight: "5.52", price: "48", drivers: ["weight", "price"] };
+  assert.equal(calculateOrderLine(line).amount, 264.96);
+  assert.equal(calculateSalesOrderLine(line).amount, 265);
+});
+
+test("sales amount drivers are rounded before deriving price or weight", () => {
+  const amountPrice = calculateSalesOrderLine({
+    amount: "264.49",
+    weight: "",
+    price: "48",
+    drivers: ["amount", "price"],
+  });
+  const amountWeight = calculateSalesOrderLine({
+    amount: "264.5",
+    weight: "5",
+    price: "",
+    drivers: ["amount", "weight"],
+  });
+
+  assert.equal(amountPrice.amount, 264);
+  assert.equal(amountPrice.weight, 5.5);
+  assert.equal(amountWeight.amount, 265);
+  assert.equal(amountWeight.price, 53);
 });
 
 test("calendar includes leading placeholders and day summaries", () => {
@@ -267,10 +309,10 @@ test("receiving items reuse the dynamic three-field calculator", () => {
   assert.deepEqual(summarizeReceiptItems(items), { totalCost: 150, totalWeight: 1.5 });
 });
 
-test("receiving summary floors only the aggregate cost and preserves decimal items", () => {
+test("receiving floors each line amount before summing the receipt", () => {
   const items = [
     { productId: "TST-QA-P001", amount: 500.8, weight: 4.29, unitCost: 116.736 },
-    { productId: "TST-QA-P002", amount: 500.1, weight: 4.29, unitCost: 116.573 },
+    { productId: "TST-QA-P002", amount: 500.8, weight: 4.29, unitCost: 116.736 },
   ];
   const originalItems = structuredClone(items);
 
@@ -279,8 +321,11 @@ test("receiving summary floors only the aggregate cost and preserves decimal ite
   assert.deepEqual(items, originalItems);
 });
 
-test("receiving aggregate flooring tolerates floating point noise near an integer", () => {
-  assert.equal(floorReceiptTotal(1000.0000000000001), 1000);
+test("receiving line flooring is visible in the amount field and tolerates floating noise", () => {
+  assert.equal(calculateReceiptLine({ weight: "88.11", price: "80", drivers: ["weight", "price"] }).amount, 7048);
+  assert.equal(floorReceiptLineAmount(500.0000000000001), 500);
+  assert.equal(normalizeReceiptAmountInput("7048.8"), "7048");
+  assert.equal(normalizeReceiptAmountInput(""), "");
 });
 
 test("receiving weights are limited and stored to three decimal places", () => {

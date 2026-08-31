@@ -11,6 +11,7 @@ import {
   ORDER_CATEGORY_GENERAL_LABEL,
   ORDER_CATEGORY_UNASSIGNED_LABEL,
 } from "../orders/orderCategory.js";
+import { activeMergedSourceOrderIds, normalizeMergedBills } from "../merged-bills/mergedBills.js";
 
 function getOrderTimestamp(order) {
   const value = order?.createdAt || order?.updatedAt;
@@ -44,6 +45,7 @@ function currentCustomerProfile(customer) {
     synthetic: false,
     systemProfile: false,
     orders: [],
+    mergedBills: [],
   };
 }
 
@@ -59,13 +61,15 @@ function syntheticCustomerProfile(key, order) {
     synthetic: true,
     systemProfile: false,
     orders: [],
+    mergedBills: [],
   };
 }
 
 export function buildCustomerBillMonitor(
   customers = [],
   orders = [],
-  generalCustomerId = "GENERAL_CUSTOMER"
+  generalCustomerId = "GENERAL_CUSTOMER",
+  mergedBills = []
 ) {
   const profilesByKey = new Map();
   const profilesById = new Map();
@@ -80,6 +84,7 @@ export function buildCustomerBillMonitor(
     synthetic: false,
     systemProfile: true,
     orders: [],
+    mergedBills: [],
   };
   profilesByKey.set(generalProfile.key, generalProfile);
 
@@ -93,33 +98,40 @@ export function buildCustomerBillMonitor(
     if (nameKey && !profilesByName.has(nameKey)) profilesByName.set(nameKey, profile);
   });
 
-  orders.forEach((order) => {
-    const customerId = String(order?.customerId || "").trim();
-    const customerNameKey = normalizeProfileName(order?.customerName);
-    let profile;
-
-    if (customerId === generalCustomerId) {
-      profile = generalProfile;
-    } else if (customerId) {
-      profile = profilesById.get(customerId);
-      if (!profile) {
-        const key = `synthetic:id:${customerId}`;
-        profile = profilesByKey.get(key) || syntheticCustomerProfile(key, order);
-        profilesByKey.set(key, profile);
-      }
-    } else if (customerNameKey === normalizeProfileName(ORDER_CATEGORY_GENERAL_LABEL)) {
-      profile = generalProfile;
-    } else {
-      profile = customerNameKey ? profilesByName.get(customerNameKey) : null;
-      if (!profile) {
-        const key = `synthetic:name:${customerNameKey || "unknown"}`;
-        profile = profilesByKey.get(key) || syntheticCustomerProfile(key, order);
-        profilesByKey.set(key, profile);
-      }
+  function findProfileForBill(bill) {
+    const customerId = String(bill?.customerId || "").trim();
+    const customerNameKey = normalizeProfileName(bill?.customerName);
+    if (customerId === generalCustomerId) return generalProfile;
+    if (customerId) {
+      const current = profilesById.get(customerId);
+      if (current) return current;
+      const key = `synthetic:id:${customerId}`;
+      const synthetic = profilesByKey.get(key) || syntheticCustomerProfile(key, bill);
+      profilesByKey.set(key, synthetic);
+      return synthetic;
     }
+    if (customerNameKey === normalizeProfileName(ORDER_CATEGORY_GENERAL_LABEL)) return generalProfile;
+    const current = customerNameKey ? profilesByName.get(customerNameKey) : null;
+    if (current) return current;
+    const key = `synthetic:name:${customerNameKey || "unknown"}`;
+    const synthetic = profilesByKey.get(key) || syntheticCustomerProfile(key, bill);
+    profilesByKey.set(key, synthetic);
+    return synthetic;
+  }
 
+  const lockedSourceOrderIds = activeMergedSourceOrderIds(mergedBills);
+  orders.forEach((order) => {
+    if (lockedSourceOrderIds.has(String(order?.orderId || ""))) return;
+    const profile = findProfileForBill(order);
     profile.orders.push(order);
   });
+
+  normalizeMergedBills(mergedBills)
+    .filter((bill) => bill.status === "active")
+    .forEach((bill) => {
+      const profile = findProfileForBill(bill);
+      profile.mergedBills.push(bill);
+    });
 
   const categoryLabelsByKey = new Map();
   const categoriesByKey = new Map();
@@ -142,10 +154,11 @@ export function buildCustomerBillMonitor(
     category.customers.push({
       ...profile,
       orders: sortOrdersNewestFirst(profile.orders),
-      billCount: profile.orders.length,
+      mergedBills: sortOrdersNewestFirst(profile.mergedBills),
+      billCount: profile.orders.length + profile.mergedBills.length,
     });
     category.customerCount += 1;
-    category.billCount += profile.orders.length;
+    category.billCount += profile.orders.length + profile.mergedBills.length;
     categoriesByKey.set(profile.categoryKey, category);
   });
 

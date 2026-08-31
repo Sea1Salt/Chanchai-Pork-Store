@@ -14,17 +14,25 @@ if (!apiActionsMatch) fail("API_ACTIONS was not found.");
 
 const editorOnly = [
   "backupDatabase",
+  "cleanupOrderLoadTestData",
+  "cleanupReceivingLoadTestData",
   "cleanupTestData",
   "migrateCustomerCategorySchema",
   "migrateCustomerCustomProductsSchema",
+  "migrateMergedBillsSchema",
+  "migrateOrderPaymentsSchema",
   "migrateDatabase",
   "migratePorkReceiptsSchema",
   "migrateProductCategorySchema",
   "migrateSellerPins",
+  "seedOrderLoadTestData",
+  "seedReceivingLoadTestData",
   "setAppToken",
   "setPinPepper",
   "setupDatabase",
   "verifyCustomerCategorySchema",
+  "verifyOrderLoadTestData",
+  "verifyReceivingLoadTestData",
 ];
 
 for (const action of editorOnly) {

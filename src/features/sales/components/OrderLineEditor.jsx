@@ -1,7 +1,7 @@
 import React from "react";
 import { Trash2 } from "lucide-react";
 import {
-  calculateOrderLine,
+  calculateSalesOrderLine,
   formatInputNumber,
   getOrderLineDrivers,
   hasArithmeticOperator,
@@ -18,7 +18,7 @@ export default function OrderLineEditor({
 }) {
   if (!line) return null;
 
-  const calculated = calculateOrderLine(line);
+  const calculated = calculateSalesOrderLine(line);
   const drivers = getOrderLineDrivers(line);
   const amountDerived = drivers.length === 2 && !drivers.includes("amount");
   const weightDerived = drivers.length === 2 && !drivers.includes("weight");
@@ -67,9 +67,10 @@ export default function OrderLineEditor({
         <div className="grid grid-cols-3 gap-1.5 lg:gap-2">
           <NumericExpressionInput
             label="ราคารวม"
-            value={amountDerived && calculated.amount > 0 ? formatInputNumber(calculated.amount, 2) : amountDerived ? "" : line.amount}
+            value={amountDerived && calculated.amount > 0 ? formatInputNumber(calculated.amount, 0) : amountDerived ? "" : line.amount}
             derived={amountDerived}
             placeholder="0"
+            maximumFractionDigits={0}
             labelClassName="text-[10px] font-bold text-[#666] lg:text-xs"
             inputClassName="mt-1 h-8 rounded-lg px-2 text-xs font-black focus-visible:ring-[#96342F] lg:h-10 lg:rounded-xl lg:px-3 lg:text-base"
             footerClassName="mt-1 block truncate text-[8px] font-bold lg:text-[10px]"
@@ -77,7 +78,7 @@ export default function OrderLineEditor({
               amountDerived
                 ? "คำนวณอัตโนมัติ"
                 : amountIsExpression
-                  ? `รวม ${formatInputNumber(calculated.amount, 2)} บาท`
+                  ? `รวม ${formatInputNumber(calculated.amount, 0)} บาท`
                   : ""
             }
             onChange={(value) => onUpdate("amount", value)}
@@ -117,7 +118,7 @@ export default function OrderLineEditor({
         <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-[#F8ECEB] px-2.5 py-1.5 lg:mt-3 lg:rounded-xl lg:px-3 lg:py-2">
           <span className="text-[10px] font-bold text-[#777] lg:text-xs">ยอดรายการ</span>
           <div className="text-right">
-            <b className="text-base text-[#96342F] lg:text-lg">฿{formatInputNumber(calculated.amount, 2)}</b>
+            <b className="text-base text-[#96342F] lg:text-lg">฿{formatInputNumber(calculated.amount, 0)}</b>
             <span className="ml-1.5 text-[10px] font-bold text-[#777] lg:ml-2 lg:text-xs">
               {calculated.weight.toFixed(3)} กก.
             </span>

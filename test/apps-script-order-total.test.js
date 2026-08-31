@@ -28,12 +28,12 @@ function baseOrder(overrides = {}) {
   };
 }
 
-test("Apps Script create and update round fractional order totals up", () => {
+test("Apps Script create and update sum half-up rounded line amounts", () => {
   const context = loadContext();
   context.__orderWrites = [];
   context.__existingOrders = [];
   vm.runInContext(`
-    normalizeOrderItemsFromCatalog_ = (items) => items.map((item) => ({ ...item }));
+    normalizeOrderItemsFromCatalog_ = (items) => items.map((item) => ({ ...item, amount: roundOrderLineAmount_(item.amount) }));
     resolveCustomerName_ = (_customerId, customerName, fallbackName) => customerName || fallbackName || "ลูกค้าทั่วไป";
     appendObject_ = (_sheet, _headers, row) => __orderWrites.push({ type: "create", row: { ...row } });
     appendOrderItems_ = () => {};
@@ -48,7 +48,7 @@ test("Apps Script create and update round fractional order totals up", () => {
 
   appendOrder(baseOrder(), {}, {});
   assert.equal(context.__orderWrites[0].type, "create");
-  assert.equal(context.__orderWrites[0].row.total, 501);
+  assert.equal(context.__orderWrites[0].row.total, 500);
 
   context.__existingOrders = [{
     ...baseOrder(),
@@ -67,11 +67,32 @@ test("Apps Script create and update round fractional order totals up", () => {
   assert.equal(context.__orderWrites[1].row.total, 1001);
 });
 
-test("Apps Script order rounding tolerates floating point noise around whole baht", () => {
+test("Apps Script line amount rounding uses half-up boundaries and tolerates floating noise", () => {
   const context = loadContext();
-  const ceilOrderTotal = vm.runInContext("ceilOrderTotal_", context);
+  const roundOrderLineAmount = vm.runInContext("roundOrderLineAmount_", context);
+  const sumOrderAmounts = vm.runInContext("sumOrderAmounts_", context);
 
-  assert.equal(ceilOrderTotal(500), 500);
-  assert.equal(ceilOrderTotal(500.00000000000006), 500);
-  assert.equal(ceilOrderTotal(500.0001), 501);
+  assert.equal(roundOrderLineAmount(264.49), 264);
+  assert.equal(roundOrderLineAmount(264.5), 265);
+  assert.equal(roundOrderLineAmount(264.96), 265);
+  assert.equal(roundOrderLineAmount(500.00000000000006), 500);
+  assert.equal(sumOrderAmounts([264, 265, 500]), 1029);
+});
+
+test("Apps Script recomputes and persists a rounded line amount from weight and price", () => {
+  const context = loadContext();
+  vm.runInContext("readObjects_ = () => [];", context);
+  const normalizeOrderItems = vm.runInContext("normalizeOrderItemsFromCatalog_", context);
+
+  const items = normalizeOrderItems([{
+    productId: "CUSTOM_TST_QA_ROUNDING",
+    name: "TST-QA rounding item",
+    amount: 1,
+    weight: 5.52,
+    price: 48,
+  }]);
+
+  assert.equal(items[0].amount, 265);
+  assert.equal(items[0].weight, 5.52);
+  assert.equal(items[0].price, 48);
 });

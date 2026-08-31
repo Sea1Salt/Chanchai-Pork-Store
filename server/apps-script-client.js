@@ -124,17 +124,45 @@ function logRequest(entry) {
   write(JSON.stringify(normalized));
 }
 
-function mapUpstreamStatus(code) {
+export function mapUpstreamStatus(code) {
   if (code === "UNAUTHORIZED") return 502;
   if (code === "SERVER_NOT_CONFIGURED") return 503;
   if (code === "SCHEMA_MIGRATION_REQUIRED") return 503;
   if (code === "INVALID_CREDENTIALS") return 401;
+  if (code === "SESSION_STALE") return 401;
   if (code === "FORBIDDEN") return 403;
-  if (code === "ORDER_CONFLICT") return 409;
-  if (code === "ORDER_VERSION_REQUIRED") return 400;
+  if (
+    code === "ORDER_CONFLICT" ||
+    code === "CREATE_REQUEST_CONFLICT" ||
+    code === "PAYMENT_REQUEST_CONFLICT" ||
+    code === "PAYMENT_DATA_CONFLICT" ||
+    code === "PAYMENT_CONTROLLED_BY_MERGED_BILL" ||
+    code === "ORDER_TOTAL_BELOW_APPLIED_PAYMENT" ||
+    code === "ORDER_HAS_PAYMENTS" ||
+    code === "PAYMENT_STATUS_DERIVED" ||
+    code === "MERGE_CUSTOMER_MISMATCH" ||
+    code === "MERGE_ORDER_NOT_UNPAID" ||
+    code === "ORDER_LOCKED_BY_MERGE" ||
+    code === "MERGE_SOURCE_CHANGED" ||
+    code === "MERGED_BILL_INACTIVE" ||
+    code === "MERGED_BILL_PAID" ||
+    code === "MERGED_BILL_PAID_LOCKED" ||
+    code === "MERGED_BILL_PAYMENT_CONTROLLED" ||
+    code === "MERGED_BILL_SOURCE_STATUS_CONTROLLED" ||
+    code === "MERGED_BILL_STATUS_UNCHANGED" ||
+    code === "MERGED_BILL_DATA_CONFLICT" ||
+    code === "MERGE_SOURCE_NOT_FOUND"
+  ) return 409;
+  if (code === "ORDER_VERSION_REQUIRED" || code === "PAYMENT_VERSION_REQUIRED") return 400;
   if (code === "SELLER_NAME_EXISTS") return 409;
   if (code === "PRODUCT_NAME_EXISTS") return 409;
-  if (code === "ORDER_NOT_FOUND" || code === "PRODUCT_NOT_FOUND" || code === "SELLER_NOT_FOUND") return 404;
+  if (
+    code === "ORDER_NOT_FOUND" ||
+    code === "CUSTOMER_NOT_FOUND" ||
+    code === "PRODUCT_NOT_FOUND" ||
+    code === "SELLER_NOT_FOUND" ||
+    code === "MERGED_BILL_NOT_FOUND"
+  ) return 404;
   if (code === "CANNOT_MODIFY_SELF" || code === "LAST_ADMIN_REQUIRED") return 400;
   if (String(code || "").startsWith("INVALID_") || code === "REQUIRED_FIELD" || code === "TEXT_TOO_LONG") {
     return 400;

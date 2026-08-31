@@ -18,6 +18,7 @@ function buildOrderPayload(order, { sellerId, generalCustomerId }) {
     customerName: order.customerName,
     phone: order.phone,
     total: order.total,
+    cashReceived: order.cashReceived,
     paymentStatus: order.paymentStatus,
     deliveryStatus: order.deliveryStatus,
     orderStatus: order.orderStatus,
@@ -70,8 +71,9 @@ export default function useOrderSync({
         );
         persistedOrder = {
           ...orderSnapshot,
-          orderId: result.orderId,
-          updatedAt: result.updatedAt || orderSnapshot.updatedAt,
+          ...(result.order || {}),
+          orderId: result.order?.orderId || result.orderId || orderSnapshot.orderId,
+          updatedAt: result.order?.updatedAt || result.updatedAt || orderSnapshot.updatedAt,
           sheetSyncStatus: "synced",
           sheetSyncError: "",
         };

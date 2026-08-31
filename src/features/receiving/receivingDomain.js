@@ -10,11 +10,24 @@ export function roundReceiptWeight(value) {
   return Math.round((weight + Number.EPSILON) * 1_000) / 1_000;
 }
 
-export function floorReceiptTotal(value) {
-  const total = Number(value || 0);
-  if (!Number.isFinite(total)) return 0;
-  const tolerance = Number.EPSILON * Math.max(1, Math.abs(total)) * 8;
-  return Math.floor(total + tolerance);
+export function floorReceiptLineAmount(value) {
+  const amount = Number(value || 0);
+  if (!Number.isFinite(amount)) return 0;
+  const tolerance = Number.EPSILON * Math.max(1, Math.abs(amount)) * 8;
+  return Math.floor(amount + tolerance);
+}
+
+export function normalizeReceiptAmountInput(value) {
+  if (String(value ?? "").trim() === "") return "";
+  return String(floorReceiptLineAmount(value));
+}
+
+export function calculateReceiptLine(line = {}) {
+  const calculated = calculateOrderLine(line);
+  return {
+    ...calculated,
+    amount: floorReceiptLineAmount(calculated.amount),
+  };
 }
 
 export function limitReceiptWeightInput(value) {
@@ -69,7 +82,7 @@ export function normalizePorkReceipts(rows = []) {
 
 export function buildReceiptItems(products = [], lines = {}) {
   return products.map((product) => {
-    const calculated = calculateOrderLine(lines[product.id] || {});
+    const calculated = calculateReceiptLine(lines[product.id] || {});
     return {
       productId: product.id,
       name: product.name,
@@ -89,12 +102,11 @@ export function receiptItemsAreValid(items = []) {
 
 export function summarizeReceiptItems(items = []) {
   const totals = items.reduce((summary, item) => ({
-    totalCost: summary.totalCost + Number(item.amount || 0),
+    totalCost: summary.totalCost + floorReceiptLineAmount(item.amount),
     totalWeight: summary.totalWeight + Number(item.weight || 0),
   }), { totalCost: 0, totalWeight: 0 });
   return {
     ...totals,
-    totalCost: floorReceiptTotal(totals.totalCost),
     totalWeight: roundReceiptWeight(totals.totalWeight),
   };
 }

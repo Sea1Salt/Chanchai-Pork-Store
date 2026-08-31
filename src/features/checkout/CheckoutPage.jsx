@@ -16,7 +16,9 @@ export default function CheckoutPage({
   products,
   renderProductImage,
   paymentStatus,
-  onPaymentStatusChange,
+  cashReceived,
+  onCashReceivedChange,
+  paymentSummary,
   deliveryStatus,
   onDeliveryStatusChange,
   deliveryAddress,
@@ -25,8 +27,6 @@ export default function CheckoutPage({
   onOrderNoteChange,
   receiptSurface,
   netTotal,
-  subtotal,
-  roundingAmount,
   renderStatusBadge,
   onSaveOrder,
   orderSaving,
@@ -89,9 +89,26 @@ export default function CheckoutPage({
             <div className="space-y-3 lg:space-y-4">
               <div>
                 <p className="mb-1.5 text-xs font-black uppercase lg:mb-2 lg:text-sm">สถานะชำระเงิน</p>
-                <div className="grid grid-cols-2 gap-2">
-                  <StatusButton active={paymentStatus === "paid"} color="green" onClick={() => onPaymentStatusChange("paid")} compact>จ่ายแล้ว</StatusButton>
-                  <StatusButton active={paymentStatus === "unpaid"} color="red" onClick={() => onPaymentStatusChange("unpaid")} compact>ยังไม่จ่าย</StatusButton>
+                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+                  <label className="block">
+                    <span className="sr-only">รับเงิน</span>
+                    <input
+                      value={cashReceived}
+                      onChange={(event) => onCashReceivedChange(event.target.value.replace(/\D/g, ""))}
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      placeholder="รับเงิน 0 บาท"
+                      aria-describedby="checkout-payment-preview"
+                      className="h-10 w-full rounded-xl border border-[#DDD] px-3 text-base font-black outline-none focus:ring-2 focus:ring-[#96342F]"
+                    />
+                  </label>
+                  <Button type="button" variant="outline" onClick={() => onCashReceivedChange(String(netTotal))} className="h-10 rounded-xl px-4 text-xs font-black">
+                    รับพอดี ฿{netTotal.toLocaleString()}
+                  </Button>
+                </div>
+                <div id="checkout-payment-preview" aria-live="polite" className={`mt-2 flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold ${paymentSummary.outstandingAmount > 0 ? "bg-[#FFF3D8] text-[#A86500]" : "bg-[#ECFDF5] text-[#15803D]"}`}>
+                  <span>{paymentSummary.outstandingAmount > 0 ? "ยอดค้าง" : "เงินทอน"}</span>
+                  <b className="text-base">฿{(paymentSummary.outstandingAmount > 0 ? paymentSummary.outstandingAmount : paymentSummary.changeAmount).toLocaleString()}</b>
                 </div>
               </div>
               <div>
@@ -126,24 +143,14 @@ export default function CheckoutPage({
         <aside className="lg:sticky lg:top-24 lg:self-start">
           <Card className="overflow-hidden rounded-2xl border bg-white shadow-lg">
             <div className="bg-[#96342F] p-3 text-white lg:p-4">
-              <p className="text-xs text-white/75">ยอดรวมสุทธิ (ปัดเศษขึ้นแล้ว)</p>
+              <p className="text-xs text-white/75">ยอดรวมสุทธิ</p>
               <p className="mt-1 text-3xl font-black lg:text-4xl">฿{netTotal.toLocaleString()}</p>
               <p className="mt-2 text-xs text-white/80">{orderId}</p>
             </div>
             <CardContent className="p-3 lg:p-4">
               <div className="rounded-xl bg-[#F7F7F7] p-2.5 lg:p-3">
                 <div className="flex justify-between text-xs">
-                  <span className="text-[#777]">รวมสินค้าก่อนปัดเศษ</span>
-                  <b>฿{subtotal.toLocaleString()}</b>
-                </div>
-                {roundingAmount > 0 && (
-                  <div className="mt-1.5 flex justify-between text-xs text-[#96342F]">
-                    <span>ปัดเศษขึ้น</span>
-                    <b>+฿{roundingAmount.toLocaleString(undefined, { maximumFractionDigits: 2 })}</b>
-                  </div>
-                )}
-                <div className="mt-2 flex justify-between border-t pt-2 text-sm">
-                  <div><b>รวมสุทธิ</b><p className="text-[11px] text-[#777]">บันทึกยอดนี้ลงบิล</p></div>
+                  <span className="text-[#777]">รวมราคารายการที่ปัดแล้ว</span>
                   <b className="text-[#96342F]">฿{netTotal.toLocaleString()}</b>
                 </div>
               </div>
@@ -178,7 +185,7 @@ export default function CheckoutPage({
                 </p>
               )}
               <p className="mt-3 rounded-xl bg-[#F7F7F7] p-3 text-[11px] leading-5 text-[#777]">
-                PDF/Print และ Google Sheets จะใช้ยอดสุทธิหลังปัดขึ้นเป็นบาทเต็ม
+                PDF/Print และ Google Sheets จะใช้ราคารวมของแต่ละรายการหลังปัดตามหลัก 0.50 บาท
               </p>
             </CardContent>
           </Card>

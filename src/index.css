@@ -55,6 +55,10 @@ select {
   opacity: 1;
 }
 
+.receipt-roll-paper {
+  display: none;
+}
+
 .receipt-paper {
   display: flex;
   flex-direction: column;
@@ -166,6 +170,42 @@ select {
 .receipt-table th:nth-child(5),
 .receipt-table td:nth-child(5) {
   width: 17%;
+  text-align: right;
+}
+
+.receiving-receipt-table th:nth-child(1),
+.receiving-receipt-table td:nth-child(1) {
+  width: 12%;
+}
+
+.receiving-receipt-table th:nth-child(2),
+.receiving-receipt-table td:nth-child(2) {
+  width: 58%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.receiving-receipt-table th:nth-child(3),
+.receiving-receipt-table td:nth-child(3) {
+  width: 30%;
+  text-align: right;
+}
+
+.receiving-receipt-total {
+  align-self: flex-end;
+  display: grid;
+  grid-template-columns: 1fr 170px;
+  gap: 34px;
+  border-top: 2px solid #d7d7d7;
+  margin-top: auto;
+  padding: 20px 34px 12px 0;
+  width: 420px;
+  text-align: right;
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.receiving-receipt-total b {
   text-align: right;
 }
 
@@ -364,4 +404,172 @@ select {
     width: 210mm;
     z-index: auto;
   }
+
+  .sale-receipt-print-surface {
+    page: epson-receipt;
+    width: 76mm;
+  }
+
+  .sale-receipt-print-surface .receipt-paper {
+    display: none;
+  }
+
+  .sale-receipt-print-surface .receipt-roll-paper {
+    background: #fff;
+    box-sizing: border-box;
+    color: #000;
+    display: block;
+    font-family: Tahoma, "Noto Sans Thai", sans-serif;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.38;
+    min-height: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    padding: 3mm 5.5mm 9mm;
+    width: 76mm;
+  }
+
+  .receipt-roll-header {
+    border-bottom: 1px dashed #000;
+    padding-bottom: 2.5mm;
+    text-align: center;
+  }
+
+  .receipt-roll-header h1,
+  .receipt-roll-header h2,
+  .receipt-roll-header p {
+    margin: 0;
+  }
+
+  .receipt-roll-header h1 {
+    font-size: 17px;
+    font-weight: 900;
+  }
+
+  .receipt-roll-header p {
+    font-size: 9px;
+    letter-spacing: 0.08em;
+  }
+
+  .receipt-roll-header h2 {
+    font-size: 14px;
+    font-weight: 900;
+    margin-top: 1.5mm;
+  }
+
+  .receipt-roll-meta,
+  .receipt-roll-summary,
+  .receipt-roll-payment,
+  .receipt-roll-footer {
+    padding: 2.5mm 0;
+  }
+
+  .receipt-roll-meta,
+  .receipt-roll-summary,
+  .receipt-roll-payment {
+    border-bottom: 1px dashed #000;
+  }
+
+  .receipt-roll-meta > div,
+  .receipt-roll-summary > div,
+  .receipt-roll-payment > div {
+    align-items: start;
+    display: grid;
+    gap: 2mm;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+    padding: 0.35mm 0;
+  }
+
+  .receipt-roll-meta span,
+  .receipt-roll-summary span,
+  .receipt-roll-payment span {
+    white-space: nowrap;
+  }
+
+  .receipt-roll-meta b,
+  .receipt-roll-summary b,
+  .receipt-roll-payment b {
+    min-width: 0;
+    text-align: right;
+  }
+
+  .receipt-roll-items {
+    border-bottom: 1px dashed #000;
+    padding: 2mm 0;
+  }
+
+  .receipt-roll-section-title,
+  .receipt-roll-item-heading {
+    align-items: start;
+    display: grid;
+    gap: 2mm;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .receipt-roll-section-title {
+    font-weight: 900;
+    margin-bottom: 1mm;
+  }
+
+  .receipt-roll-item {
+    break-inside: avoid;
+    padding: 1.2mm 0;
+  }
+
+  .receipt-roll-item-heading span {
+    font-weight: 800;
+    min-width: 0;
+  }
+
+  .receipt-roll-item-heading b {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .receipt-roll-item-detail {
+    font-size: 10px;
+    padding: 0.4mm 0 0 3.5mm;
+  }
+
+  .receipt-roll-grand-total {
+    border-top: 1px solid #000;
+    font-size: 15px;
+    font-weight: 900;
+    margin-top: 1.5mm;
+    padding-top: 1.5mm !important;
+  }
+
+  .receipt-roll-payment {
+    font-size: 12px;
+    font-weight: 800;
+  }
+
+  .receipt-roll-payment .receipt-roll-outstanding {
+    border: 1px solid #000;
+    margin-top: 1mm;
+    padding: 1mm 1.5mm;
+  }
+
+  .receipt-roll-footer p {
+    margin: 0.5mm 0;
+  }
+
+  .receipt-roll-note {
+    border-top: 1px dashed #000;
+    margin-top: 2mm !important;
+    padding-top: 2mm;
+  }
+
+  .receipt-roll-thanks {
+    font-size: 12px;
+    font-weight: 900;
+    margin-top: 3mm !important;
+    text-align: center;
+  }
+}
+
+@page epson-receipt {
+  size: 76mm auto;
+  margin: 0;
 }

@@ -14,10 +14,12 @@ export default function NumericExpressionInput({
   placeholder = "0",
   footer = "",
   onChange,
+  normalizeCommittedValue,
   labelClassName = "",
   inputClassName = "",
   footerClassName = "",
   id,
+  disabled = false,
 }) {
   const [error, setError] = useState("");
 
@@ -26,14 +28,18 @@ export default function NumericExpressionInput({
   }, [derived]);
 
   const commit = (rawValue) => {
-    if (derived) return;
+    if (derived || disabled) return;
     const result = commitNumericExpression(rawValue, maximumFractionDigits);
     if (!result.ok) {
       setError("ใช้เฉพาะตัวเลข + และ -");
       return;
     }
     setError("");
-    if (result.value !== String(rawValue ?? "")) onChange(result.value);
+    const normalizedValue = typeof normalizeCommittedValue === "function"
+      ? normalizeCommittedValue(result.value, result.number)
+      : result.value;
+    const nextValue = normalizedValue == null ? result.value : String(normalizedValue);
+    if (nextValue !== String(rawValue ?? "")) onChange(nextValue);
   };
 
   return (
@@ -42,6 +48,7 @@ export default function NumericExpressionInput({
       <Input
         id={id}
         value={value}
+        disabled={disabled}
         onChange={(event) => {
           setError("");
           const nextValue = limitFractionDigitsWhileTyping
@@ -62,7 +69,7 @@ export default function NumericExpressionInput({
         aria-invalid={Boolean(error)}
         inputMode="text"
         placeholder={placeholder}
-        className={`${inputClassName} ${derived ? "bg-[#F3F3F3] text-[#555]" : "bg-white"}`}
+        className={`${inputClassName} ${derived || disabled ? "bg-[#F3F3F3] text-[#777]" : "bg-white"}`}
       />
       <span className={`${footerClassName} ${error ? "text-[#B94A43]" : derived ? "text-[#96342F]" : "text-[#888]"}`}>
         {error || footer || "\u00A0"}

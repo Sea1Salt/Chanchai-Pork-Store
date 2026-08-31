@@ -26,7 +26,7 @@ function errorMessage(error) {
   return error?.message || "เชื่อมต่อ Google Sheets ไม่สำเร็จ";
 }
 
-export default function usePorkReceiving({ enabled, products, receiver, sheetsEnabled, onSynced, onError }) {
+export default function usePorkReceiving({ enabled, historyLoadMonth = "", products, receiver, sheetsEnabled, onSynced, onError }) {
   const receivingProducts = useMemo(
     () => products.map((product) => ({ ...product, price: 0, basePrice: 0, hasCustomPrice: false })),
     [products]
@@ -56,9 +56,10 @@ export default function usePorkReceiving({ enabled, products, receiver, sheetsEn
   const totals = useMemo(() => summarizeReceiptItems(calculatedItems), [calculatedItems]);
 
   useEffect(() => {
-    if (!enabled || tab !== "history" || loadedMonths.has(monthKey) || loadingMonth === monthKey) return;
-    loadMonth(monthKey);
-  }, [enabled, tab, monthKey, loadedMonths, loadingMonth]);
+    const requestedMonth = historyLoadMonth || (tab === "history" ? monthKey : "");
+    if (!enabled || !requestedMonth || loadedMonths.has(requestedMonth) || loadingMonth === requestedMonth) return;
+    loadMonth(requestedMonth);
+  }, [enabled, historyLoadMonth, tab, monthKey, loadedMonths, loadingMonth]);
 
   useEffect(() => {
     if (enabled) return;

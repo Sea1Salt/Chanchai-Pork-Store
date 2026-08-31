@@ -21,10 +21,12 @@ Do not run `setupDatabase` on an existing database because it clears the managed
 4. Run `migratePorkReceiptsSchema` to create only `PorkReceipts` and `PorkReceiptItems` after making a fresh backup.
 5. Run `migrateProductCategorySchema` once to add `Products.category` and backfill existing catalog rows without clearing product data.
 6. Follow the Customer category verification steps below, then run `migrateCustomerCategorySchema` once to append only `Customers.category`. Re-running it is safe and makes no further changes.
-7. For a full schema alignment during planned maintenance, run `migrateDatabase` instead.
-8. Run `migrateSellerPins` once. This hashes the existing PINs and clears their plaintext values.
-9. Do not run `setPinPepper` after `migrateSellerPins`; rotating the pepper invalidates every PIN.
-10. Run `setAppToken` only when creating or rotating the application token.
+7. Run `migrateMergedBillsSchema` only after the same confirmed backup. It creates only `MergedBills` and `MergedBillLines`; it never creates them from a Web App request.
+8. Run `migrateOrderPaymentsSchema` after another confirmed backup. It appends only the three payment totals to `Orders`, appends `sourceOutstanding` to `MergedBillLines`, and creates `OrderPayments`. It is additive and safe to run again.
+9. For a full schema alignment during planned maintenance, run `migrateDatabase` instead.
+10. Run `migrateSellerPins` once. This hashes the existing PINs and clears their plaintext values.
+11. Do not run `setPinPepper` after `migrateSellerPins`; rotating the pepper invalidates every PIN.
+12. Run `setAppToken` only when creating or rotating the application token.
 
 If `backupDatabase` requests Google Drive permission, choose **Advanced**, continue to the
 project, and approve it while signed in as the spreadsheet owner.
@@ -97,8 +99,11 @@ The setup script creates:
 - `Products`
 - `Orders`
 - `OrderItems`
+- `OrderPayments`
 - `PorkReceipts`
 - `PorkReceiptItems`
+- `MergedBills`
+- `MergedBillLines`
 - `AuditLog`
 
 `AuditLog` stores only timestamp, action, success state, entity type/id, and result code. It must not contain tokens, customer details, request bodies, PINs, or order contents.
@@ -115,6 +120,8 @@ The following functions are editor-only and are intentionally unavailable throug
 - `migratePorkReceiptsSchema`
 - `migrateProductCategorySchema`
 - `migrateCustomerCategorySchema`
+- `migrateMergedBillsSchema`
+- `migrateOrderPaymentsSchema`
 - `verifyCustomerCategorySchema`
 - `setPinPepper`
 

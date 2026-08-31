@@ -1,12 +1,14 @@
 import { useMemo } from "react";
 import { buildDashboardTrendData, formatDateKey, getOrderDateKey } from "@/domain/pos";
+import { getOrderPaymentSummary } from "@/features/payments/orderPayments";
 
 export default function useDashboardData({ orders, products, sellers, range }) {
   return useMemo(() => {
+    const paymentByOrder = new Map(orders.map((order) => [order, getOrderPaymentSummary(order)]));
     const dashboard = {
       totalSales: orders.reduce((sum, order) => sum + order.total, 0),
-      paidTotal: orders.filter((order) => order.paymentStatus === "paid").reduce((sum, order) => sum + order.total, 0),
-      unpaidTotal: orders.filter((order) => order.paymentStatus === "unpaid").reduce((sum, order) => sum + order.total, 0),
+      paidTotal: orders.reduce((sum, order) => sum + Math.max(Number(order.total || 0) - paymentByOrder.get(order).outstandingAmount, 0), 0),
+      unpaidTotal: orders.reduce((sum, order) => sum + paymentByOrder.get(order).outstandingAmount, 0),
       pendingCount: orders.filter((order) => order.deliveryStatus === "pending").length,
       completedCount: orders.filter((order) => order.orderStatus === "completed").length,
     };
@@ -20,7 +22,6 @@ export default function useDashboardData({ orders, products, sellers, range }) {
       { label: "รอจัดส่ง", value: orders.filter((order) => order.deliveryStatus === "pending").length, color: "#F59E0B" },
       { label: "ส่งแล้ว", value: orders.filter((order) => order.deliveryStatus === "delivered").length, color: "#16A34A" },
     ];
-    const hourlySalesData = ["09", "10", "11", "12", "13", "14"].map((hour) => ({ label: `${hour}:00`, value: orders.filter((order) => String(order.time).startsWith(hour)).reduce((sum, order) => sum + order.total, 0) }));
     const productSalesData = products.map((product) => {
       const items = orders.flatMap((order) => order.items || []).filter((item) => item.productId === product.id);
       return { label: product.name, value: items.reduce((sum, item) => sum + Number(item.amount || 0), 0), kg: items.reduce((sum, item) => sum + Number(item.weight || 0), 0), count: items.length };
@@ -39,9 +40,9 @@ export default function useDashboardData({ orders, products, sellers, range }) {
       return { key: formatDateKey(date), label: date.toLocaleDateString("th-TH", { month: "short" }), total: matching.reduce((sum, order) => sum + Number(order.total || 0), 0), count: matching.length };
     });
     return {
-      dashboard, sellerSalesData, paymentChartData, deliveryChartData, hourlySalesData,
+      dashboard, sellerSalesData, paymentChartData, deliveryChartData,
       productSalesData, totalKg, averageBill, todayDeliveryChartData,
-      unpaidOrders: orders.filter((order) => order.paymentStatus === "unpaid").slice(0, 8),
+      unpaidOrders: orders.filter((order) => paymentByOrder.get(order).outstandingAmount > 0).slice(0, 8),
       pendingDeliveryOrders: todayOrders.filter((order) => order.deliveryStatus === "pending").slice(0, 6),
       salesTrendData: buildDashboardTrendData(range, orders), salesHeatmapData,
     };
