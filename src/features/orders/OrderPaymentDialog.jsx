@@ -10,6 +10,7 @@ function paymentErrorMessage(error) {
     PAYMENT_REQUEST_CONFLICT: "รหัสการรับเงินนี้ถูกใช้กับข้อมูลอื่น กรุณาปิดหน้าต่างแล้วลองใหม่",
     PAYMENT_CONTROLLED_BY_MERGED_BILL: "บิลนี้อยู่ในบิลรวม ต้องรับชำระผ่านบิลรวม",
     SCHEMA_MIGRATION_REQUIRED: "ฐานข้อมูลยังไม่รองรับการรับชำระ กรุณาอัปเดต Apps Script และรัน migration ก่อน",
+    UNKNOWN_ACTION: "Apps Script ที่เชื่อมต่อยังไม่รองรับการรับชำระ กรุณาตรวจ Web App URL และ deploy เวอร์ชันล่าสุด",
   };
   return messages[error?.code] || error?.message || "บันทึกรับชำระไม่สำเร็จ กรุณาลองใหม่";
 }

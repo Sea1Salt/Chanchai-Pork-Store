@@ -107,7 +107,7 @@ export default function CustomerBillMonitor(props) {
   };
   const mergeUnavailable = mergedBillsMigrationRequired || mergedBillsBackendUnsupported;
   const unavailableText = mergedBillsBackendUnsupported
-    ? "ยังไม่พร้อมรวมบิล: localhost ชี้ไป Apps Script เวอร์ชันเก่า กรุณาตรวจ Web App URL/deploy"
+    ? "ยังไม่พร้อมรวมบิล: Apps Script ที่เชื่อมต่อยังไม่รองรับฟีเจอร์นี้ กรุณาตรวจ Web App URL และ deploy เวอร์ชันล่าสุด"
     : "ยังไม่พร้อมรวมบิล: ต้อง migrate Google Sheets ก่อน";
   return (
     <>
