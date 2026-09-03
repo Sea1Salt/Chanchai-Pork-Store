@@ -9,7 +9,8 @@ import {
 } from "lucide-react";
 import DashboardPage from "@/features/dashboard/DashboardPage";
 import useDashboardData from "@/features/dashboard/hooks/useDashboardData";
-import { buildReceivingWeightChart } from "@/features/dashboard/receivingWeightChart";
+import useReceivingDashboard from "@/features/dashboard/hooks/useReceivingDashboard";
+import useReceivingWeightBreakdown from "@/features/dashboard/hooks/useReceivingWeightBreakdown";
 import LoginPage from "@/features/auth/LoginPage";
 import AuthBootstrapScreen from "@/features/auth/AuthBootstrapScreen";
 import useAuthSession from "@/features/auth/hooks/useAuthSession";
@@ -216,6 +217,10 @@ export default function PorkPOSFrontend() {
   const [orderSearch, setOrderSearch] = useState("");
   const [selectedOrderDate, setSelectedOrderDate] = useState(() => formatDateKey(new Date()));
   const [dashboardRange, setDashboardRange] = useState("daily");
+  const [receivingDashboardRange, setReceivingDashboardRange] = useState("daily");
+  const [receivingWeightRange, setReceivingWeightRange] = useState("monthly");
+  const [receivingWeightMonth, setReceivingWeightMonth] = useState(() => formatDateKey(new Date()).slice(0, 7));
+  const [receivingDashboardRevision, setReceivingDashboardRevision] = useState(0);
   const sheetsEnabled = isBackendConfigured();
   const customerProfileChangeHandlerRef = useRef(null);
   const [updatingOrderId, setUpdatingOrderId] = useState(null);
@@ -437,7 +442,6 @@ export default function PorkPOSFrontend() {
   const canManagePrices = ["Manager", "Admin"].includes(authSession?.role);
   const canManageReceiving = ["Manager", "Admin"].includes(authSession?.role);
   const canManageMergedBills = ["Manager", "Admin"].includes(authSession?.role);
-  const receivingDashboardMonth = formatDateKey(new Date()).slice(0, 7);
   const activeMergedBillsByOrderId = useMemo(
     () => activeMergedBillBySourceOrderId(mergedBills),
     [mergedBills]
@@ -445,8 +449,8 @@ export default function PorkPOSFrontend() {
   const canDeleteCustomers = ["Manager", "Admin"].includes(authSession?.role);
   const canManageSellers = authSession?.role === "Admin";
   const porkReceiving = usePorkReceiving({
-    enabled: canManageReceiving,
-    historyLoadMonth: page === "dashboard" ? receivingDashboardMonth : "",
+    enabled: canManageReceiving && page === "receiving",
+    historyLoadMonth: "",
     products,
     receiver: {
       id: authSession?.sellerId || activeSeller.id,
@@ -454,12 +458,20 @@ export default function PorkPOSFrontend() {
     },
     sheetsEnabled,
     onSynced: markSynced,
+    onMutationSynced: () => setReceivingDashboardRevision((revision) => revision + 1),
     onError: markSyncError,
   });
-  const receivingWeightSummary = useMemo(
-    () => buildReceivingWeightChart(porkReceiving.receipts, receivingDashboardMonth),
-    [porkReceiving.receipts, receivingDashboardMonth]
-  );
+  const receivingDashboard = useReceivingDashboard({
+    enabled: page === "dashboard" && canManageReceiving,
+    range: receivingDashboardRange,
+    refreshKey: receivingDashboardRevision,
+  });
+  const receivingWeightBreakdown = useReceivingWeightBreakdown({
+    enabled: page === "dashboard" && canManageReceiving,
+    range: receivingWeightRange,
+    periodKey: receivingWeightMonth,
+    refreshKey: receivingDashboardRevision,
+  });
   const navItems = [
     { id: "sell", label: "ขายใหม่", icon: ShoppingBasket },
     { id: "orders", label: "ติดตามบิล", icon: ClipboardList },
@@ -1823,10 +1835,14 @@ export default function PorkPOSFrontend() {
         paymentChartData={paymentChartData}
         deliveryChartData={deliveryChartData}
         canManageReceiving={canManageReceiving}
-        receivingWeightSummary={receivingWeightSummary}
-        receivingLoading={porkReceiving.loadingMonth === receivingDashboardMonth}
-        receivingError={porkReceiving.historyError}
-        receivingMonth={receivingDashboardMonth}
+        receivingWeightRange={receivingWeightRange}
+        onReceivingWeightRangeChange={setReceivingWeightRange}
+        receivingWeightMonth={receivingWeightMonth}
+        onReceivingWeightMonthChange={setReceivingWeightMonth}
+        receivingWeightBreakdown={receivingWeightBreakdown}
+        receivingDashboardRange={receivingDashboardRange}
+        onReceivingDashboardRangeChange={setReceivingDashboardRange}
+        receivingDashboard={receivingDashboard}
         onOpenReceiving={() => {
           porkReceiving.setTab("history");
           setPage("receiving");

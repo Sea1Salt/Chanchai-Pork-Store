@@ -113,7 +113,7 @@ export default function CustomerBillMonitor(props) {
     <>
       <CardBlock
         compact
-        className="h-full"
+        className="h-full min-w-0 max-w-full overflow-hidden"
         title={title}
         action={(category || customer) && (
           <Button type="button" onClick={back} variant="outline" className="h-8 rounded-lg px-2.5 text-[10px] font-black">
@@ -140,11 +140,11 @@ export default function CustomerBillMonitor(props) {
         </nav>
 
         {!category ? (
-          <DashboardScrollArea label="รายการหมวดหมู่ลูกค้า">
+          <DashboardScrollArea label="รายการหมวดหมู่ลูกค้า" className="w-full max-w-full overflow-x-hidden">
             <CategoryGrid categories={monitor.categories} onSelect={setCategoryKey} />
           </DashboardScrollArea>
         ) : !customer ? (
-          <DashboardScrollArea label={`รายชื่อลูกค้าในหมวด ${category.label}`}>
+          <DashboardScrollArea label={`รายชื่อลูกค้าในหมวด ${category.label}`} className="w-full max-w-full overflow-x-hidden">
             <CustomerGrid customers={category.customers} onSelect={setCustomerKey} />
           </DashboardScrollArea>
         ) : (
@@ -160,7 +160,7 @@ export default function CustomerBillMonitor(props) {
               </div>
             )}
             {mergedBillError && <p role="alert" className="mb-2 rounded-lg bg-[#F8ECEB] p-2 text-[10px] font-bold text-[#96342F]">{mergedBillError}</p>}
-            <DashboardScrollArea label={`รายการบิลของ ${customer.name}`}>
+            <DashboardScrollArea label={`รายการบิลของ ${customer.name}`} className="w-full max-w-full overflow-x-hidden">
               {detail && <Detail bill={detail} onClose={() => setDetail(null)} />}
               {customer.orders.length === 0 && customer.mergedBills.length === 0 ? (
                 <p className="rounded-xl border border-dashed p-5 text-center text-xs text-[#777]">ลูกค้ารายนี้ยังไม่มีบิล</p>

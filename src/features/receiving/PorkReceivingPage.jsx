@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AppShell, PageTitle, SegmentedControl } from "@/components/pos/common";
 import {
-  buildCalendarDays, formatInputNumber, formatThaiDate, formatThaiMonth,
+  buildCalendarDays, calculateOrderLine, formatInputNumber, formatThaiDate, formatThaiMonth,
   getOrderLineDrivers, hasArithmeticOperator, shiftMonth,
 } from "@/domain/pos";
 import {
@@ -82,14 +82,21 @@ function CompactLineInput({ label, value, derived, footer, onChange, normalizeCo
 
 function CompactLineCard({ product, line, onUpdate, onRemove, onClear }) {
   const calculated = calculateReceiptLine(line);
+  const amountBeforeRounding = calculateOrderLine(line).amount;
   const drivers = getOrderLineDrivers(line);
   const amountDerived = drivers.length === 2 && !drivers.includes("amount");
   const weightDerived = drivers.length === 2 && !drivers.includes("weight");
   const priceDerived = drivers.length === 2 && !drivers.includes("price");
+  const amountIsExpression = drivers.includes("amount") && hasArithmeticOperator(line.amount);
+  const showAmountBeforeRounding = amountBeforeRounding > 0 && (
+    amountDerived
+    || amountIsExpression
+    || Math.abs(amountBeforeRounding - calculated.amount) > Number.EPSILON
+  );
   return <div className="rounded-lg border bg-white p-2 shadow-sm sm:rounded-xl sm:p-2.5">
     <div className="mb-1.5 flex items-center gap-1.5 sm:mb-2 sm:gap-2"><div className="min-w-0 flex-1"><div className="flex items-center gap-1"><p className="truncate text-xs font-black sm:text-sm">{product.name}</p>{product.isCustomItem && <span className="rounded-full bg-[#F8ECEB] px-1 py-px text-[7px] font-black text-[#96342F] sm:px-1.5 sm:py-0.5 sm:text-[8px]">อื่นๆ</span>}</div><p className="text-[8px] font-bold leading-tight text-[#777] sm:text-[9px]">ต้นทุนรับเข้า · คำนวณแบบกิโลกรัม</p></div><button onClick={onRemove} className="flex h-6 w-6 items-center justify-center rounded-md bg-[#F8ECEB] text-[#96342F] sm:h-7 sm:w-7 sm:rounded-full" aria-label={`ลบ ${product.name}`}><Trash2 size={12} className="sm:h-3.5 sm:w-3.5" /></button></div>
     <div className="grid grid-cols-3 gap-1 sm:gap-1.5">
-      <CompactLineInput label="ราคารวม" value={amountDerived && calculated.amount > 0 ? formatInputNumber(calculated.amount, 0) : amountDerived ? "" : line.amount} derived={amountDerived} footer={amountDerived ? "คำนวณอัตโนมัติ · ปัดลงแล้ว" : hasArithmeticOperator(line.amount) ? `รวม ${formatInputNumber(calculated.amount, 0)}` : ""} onChange={(value) => onUpdate("amount", value)} normalizeCommittedValue={normalizeReceiptAmountInput} />
+      <CompactLineInput label="ราคารวม" value={amountDerived && calculated.amount > 0 ? formatInputNumber(calculated.amount, 0) : amountDerived ? "" : line.amount} derived={amountDerived} footer={showAmountBeforeRounding ? `ก่อนปัด ฿${formatInputNumber(amountBeforeRounding, 6)}` : amountDerived ? "คำนวณอัตโนมัติ · ปัดลงแล้ว" : amountIsExpression ? `รวม ${formatInputNumber(calculated.amount, 0)}` : ""} onChange={(value) => onUpdate("amount", value)} normalizeCommittedValue={normalizeReceiptAmountInput} />
       <CompactLineInput label="ต้นทุน/กก." value={priceDerived && calculated.price > 0 ? formatInputNumber(calculated.price, 2) : priceDerived ? "" : line.price} derived={priceDerived} footer={priceDerived ? "คำนวณอัตโนมัติ" : hasArithmeticOperator(line.price) ? `รวม ${formatInputNumber(calculated.price, 2)}` : ""} onChange={(value) => onUpdate("price", value)} />
       <CompactLineInput label="น้ำหนัก (กก.)" value={weightDerived && calculated.weight > 0 ? calculated.weight.toFixed(3) : weightDerived ? "" : limitReceiptWeightInput(line.weight)} derived={weightDerived} footer={weightDerived ? "คำนวณอัตโนมัติ" : hasArithmeticOperator(line.weight) ? `รวม ${calculated.weight.toFixed(3)}` : ""} maximumFractionDigits={3} limitFractionDigitsWhileTyping onChange={(value) => onUpdate("weight", limitReceiptWeightInput(value))} />
     </div>

@@ -69,6 +69,17 @@ export async function getPorkReceipts(month) {
   return request("getPorkReceipts", { month });
 }
 
+export async function getPorkReceivingDashboard(range) {
+  return request("getPorkReceivingDashboard", { range });
+}
+
+export async function getPorkReceivingWeightBreakdown(range, periodKey = "") {
+  return request("getPorkReceivingWeightBreakdown", {
+    range,
+    ...(range === "monthly" && periodKey ? { periodKey } : {}),
+  });
+}
+
 export async function createPorkReceipt(receipt) {
   return request("createPorkReceipt", { receipt });
 }

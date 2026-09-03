@@ -16,6 +16,8 @@ export const POS_ACTION_ROLES = Object.freeze({
   updateMergedBillStatus: ["Manager", "Admin"],
   cancelMergedBill: ["Manager", "Admin"],
   getPorkReceipts: ["Manager", "Admin"],
+  getPorkReceivingDashboard: ["Manager", "Admin"],
+  getPorkReceivingWeightBreakdown: ["Manager", "Admin"],
   createPorkReceipt: ["Manager", "Admin"],
   updatePorkReceipt: ["Manager", "Admin"],
   deletePorkReceipt: ["Manager", "Admin"],
@@ -53,6 +55,8 @@ export function isReadDataAction(action) {
     "getInitialData",
     "getSellers",
     "getPorkReceipts",
+    "getPorkReceivingDashboard",
+    "getPorkReceivingWeightBreakdown",
     "getProducts",
   ].includes(action);
 }

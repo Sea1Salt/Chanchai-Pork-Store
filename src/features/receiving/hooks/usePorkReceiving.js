@@ -26,7 +26,16 @@ function errorMessage(error) {
   return error?.message || "เชื่อมต่อ Google Sheets ไม่สำเร็จ";
 }
 
-export default function usePorkReceiving({ enabled, historyLoadMonth = "", products, receiver, sheetsEnabled, onSynced, onError }) {
+export default function usePorkReceiving({
+  enabled,
+  historyLoadMonth = "",
+  products,
+  receiver,
+  sheetsEnabled,
+  onSynced,
+  onMutationSynced,
+  onError,
+}) {
   const receivingProducts = useMemo(
     () => products.map((product) => ({ ...product, price: 0, basePrice: 0, hasCustomPrice: false })),
     [products]
@@ -173,6 +182,7 @@ export default function usePorkReceiving({ enabled, historyLoadMonth = "", produ
         sheetSyncError: "",
       } : row));
       onSynced?.();
+      onMutationSynced?.();
     } catch (error) {
       setReceipts((rows) => rows.map((row) => row.clientRequestId === receipt.clientRequestId ? {
         ...row,
@@ -197,6 +207,7 @@ export default function usePorkReceiving({ enabled, historyLoadMonth = "", produ
         sheetSyncError: "",
       } : row));
       onSynced?.();
+      onMutationSynced?.();
     } catch (error) {
       setReceipts((rows) => rows.map((row) => row.receiptId === receipt.receiptId ? {
         ...row,
@@ -263,6 +274,7 @@ export default function usePorkReceiving({ enabled, historyLoadMonth = "", produ
       setReceipts((rows) => rows.filter((row) => row.receiptId !== receiptId));
       setViewingReceiptId((current) => current === receiptId ? "" : current);
       onSynced?.();
+      onMutationSynced?.();
     } finally {
       setBusyReceiptId("");
     }

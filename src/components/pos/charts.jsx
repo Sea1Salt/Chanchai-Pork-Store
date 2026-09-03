@@ -11,19 +11,19 @@ export function BarChart({
 }) {
   const maxValue = Math.max(...data.map((item) => item.value), 1);
   return (
-    <div className="space-y-2 sm:space-y-4">
+    <div className="min-w-0 max-w-full space-y-2 overflow-hidden sm:space-y-4">
       {data.map((item) => {
         const width = Math.max(8, (item.value / maxValue) * 100);
         return (
-          <div key={item.label}>
-            <div className="mb-1 flex items-center justify-between gap-2 sm:mb-2 sm:gap-3">
-              <div>
-                <p className="text-xs font-black sm:text-base">{item.label}</p>
+          <div key={item.label} className="min-w-0 max-w-full">
+            <div className="mb-1 flex min-w-0 items-center justify-between gap-2 sm:mb-2 sm:gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-black sm:text-base" title={item.label}>{item.label}</p>
                 {showKg
-                  ? <p className="text-[9px] text-[#777] sm:text-xs">{item.kg.toFixed(3)} กก.</p>
-                  : <p className="text-[9px] text-[#777] sm:text-xs">{item.count || 0} {subLabel}</p>}
+                  ? <p className="truncate text-[9px] text-[#777] sm:text-xs">{item.kg.toFixed(3)} กก.</p>
+                  : <p className="truncate text-[9px] text-[#777] sm:text-xs">{item.count || 0} {subLabel}</p>}
               </div>
-              <b className="text-xs sm:text-base" style={{ color }}>{valuePrefix}{item.value.toLocaleString()}{valueSuffix}</b>
+              <b className="max-w-[48%] shrink-0 truncate text-right text-[10px] tabular-nums sm:text-base" title={`${valuePrefix}${item.value.toLocaleString()}${valueSuffix}`} style={{ color }}>{valuePrefix}{item.value.toLocaleString()}{valueSuffix}</b>
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-[#F1F1F1] sm:h-4">
               <div
@@ -108,7 +108,16 @@ export function HorizontalStatusChart({ data }) {
   );
 }
 
-export function MiniLineChart({ data }) {
+export function MiniLineChart({
+  data,
+  ariaLabel = "กราฟยอดขาย",
+  summaryItems,
+  emptyText = "",
+  accentColor = "#96342F",
+  lineColor = "#C98984",
+  accentBackground = "#F8ECEB",
+  accentBorder = "#EFD4D1",
+}) {
   const values = data.map((item) => Number(item.value || 0));
   const maxValue = Math.max(...values, 1);
   const roughStep = maxValue / 5;
@@ -150,24 +159,50 @@ export function MiniLineChart({ data }) {
   return (
     <div>
       <div className="rounded-lg border border-[#ECECEC] bg-white p-2 sm:rounded-xl sm:p-3 lg:rounded-2xl lg:p-5">
-        <div className="mb-2 flex flex-col gap-1.5 sm:mb-3 sm:gap-2 lg:mb-4 lg:flex-row lg:items-stretch lg:justify-between lg:gap-3">
-          <div className="grid flex-1 gap-2 sm:grid-cols-3 lg:gap-3">
-            <InfoBox label="รวมช่วงนี้" value={`฿${total.toLocaleString()}`} />
-            <InfoBox label="จุดสูงสุด" value={best.label} />
-            <InfoBox label="ยอดสูงสุด" value={`฿${Number(best.value || 0).toLocaleString()}`} />
+        {summaryItems ? (
+          <div className="mb-2 grid min-w-0 grid-cols-2 gap-1.5 sm:mb-3 sm:gap-2 md:grid-cols-4 lg:mb-4 lg:gap-3">
+            {summaryItems.map((item) => (
+              <div
+                key={item.label}
+                className={`min-w-0 rounded-xl px-2.5 py-2 sm:px-3 sm:py-3 lg:rounded-2xl lg:px-4 ${item.accent ? "border" : "bg-[#F7F7F7]"}`}
+                style={item.accent ? { backgroundColor: accentBackground, borderColor: accentBorder } : undefined}
+              >
+                <p className="truncate text-[9px] text-[#777] sm:text-[10px] lg:text-xs" title={item.label}>{item.label}</p>
+                <b
+                  className={`mt-0.5 block truncate text-xs font-black tabular-nums sm:text-sm lg:text-base ${item.accent ? "" : "text-[#222]"}`}
+                  style={item.accent ? { color: accentColor } : undefined}
+                  title={item.value}
+                >
+                  {item.value}
+                </b>
+              </div>
+            ))}
           </div>
-          <div className="flex min-w-[140px] items-center justify-between rounded-xl border border-[#EFD4D1] bg-[#F8ECEB] px-3 py-2 lg:min-w-[160px] lg:rounded-2xl lg:px-4 lg:py-3 lg:flex-col lg:items-end lg:justify-center">
-            <span className="text-[10px] font-black uppercase text-[#777] lg:text-xs">ยอดเฉลี่ย</span>
-            <b className="text-base font-black text-[#96342F] lg:text-xl">฿{Math.round(average).toLocaleString()}</b>
+        ) : (
+          <div className="mb-2 flex flex-col gap-1.5 sm:mb-3 sm:gap-2 lg:mb-4 lg:flex-row lg:items-stretch lg:justify-between lg:gap-3">
+            <div className="grid flex-1 gap-2 sm:grid-cols-3 lg:gap-3">
+              <InfoBox label="รวมช่วงนี้" value={`฿${total.toLocaleString()}`} />
+              <InfoBox label="จุดสูงสุด" value={best.label} />
+              <InfoBox label="ยอดสูงสุด" value={`฿${Number(best.value || 0).toLocaleString()}`} />
+            </div>
+            <div className="flex min-w-[140px] items-center justify-between rounded-xl border border-[#EFD4D1] bg-[#F8ECEB] px-3 py-2 lg:min-w-[160px] lg:rounded-2xl lg:px-4 lg:py-3 lg:flex-col lg:items-end lg:justify-center">
+              <span className="text-[10px] font-black uppercase text-[#777] lg:text-xs">ยอดเฉลี่ย</span>
+              <b className="text-base font-black text-[#96342F] lg:text-xl">฿{Math.round(average).toLocaleString()}</b>
+            </div>
           </div>
-        </div>
-        <div className="w-full overflow-hidden">
+        )}
+        {emptyText && values.every((value) => value === 0) ? (
+          <p className="flex min-h-[120px] items-center justify-center rounded-xl border border-dashed border-[#E2E2E2] px-4 text-center text-xs text-[#777] sm:min-h-[170px] lg:min-h-[220px]">
+            {emptyText}
+          </p>
+        ) : (
+          <div className="w-full overflow-hidden">
           <svg
             viewBox={`0 0 ${chartWidth} ${chartHeight}`}
             className="h-auto max-h-[170px] w-full sm:max-h-[220px] lg:max-h-[292px]"
             preserveAspectRatio="xMidYMid meet"
             role="img"
-            aria-label="กราฟยอดขาย"
+            aria-label={ariaLabel}
           >
             {yTicks.map((tick) => {
               const y = plotBottom - (tick / yMax) * plotHeight;
@@ -186,7 +221,7 @@ export function MiniLineChart({ data }) {
             <polyline
               points={polyline}
               fill="none"
-              stroke="#C98984"
+              stroke={lineColor}
               strokeWidth="4"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -197,9 +232,9 @@ export function MiniLineChart({ data }) {
               const showValueLabel = Number(point.value || 0) > 0;
               return (
                 <g key={`${point.label}-${index}`}>
-                  <circle cx={point.x} cy={point.y} r="4.5" fill="#FFFFFF" stroke="#96342F" strokeWidth="2.5" />
+                  <circle cx={point.x} cy={point.y} r="4.5" fill="#FFFFFF" stroke={accentColor} strokeWidth="2.5" />
                   {showValueLabel && (
-                    <text x={point.x} y={Math.max(point.y - 11, 16)} textAnchor="middle" fontSize="10" fontWeight="900" fill="#742622">
+                    <text x={point.x} y={Math.max(point.y - 11, 16)} textAnchor="middle" fontSize="10" fontWeight="900" fill={accentColor}>
                       {formatAxisValue(Number(point.value || 0))}
                     </text>
                   )}
@@ -222,7 +257,8 @@ export function MiniLineChart({ data }) {
               );
             })}
           </svg>
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );

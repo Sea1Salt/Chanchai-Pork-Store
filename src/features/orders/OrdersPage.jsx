@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
+  calculateOrderLine,
   calculateSalesOrderLine,
   formatDateKey,
   formatInputNumber,
@@ -291,10 +292,17 @@ function updateEditableOrderLine(line, field, value) {
 
 function EditableOrderLineCard({ orderId, item, line, onChange, disabled }) {
   const calculated = calculateSalesOrderLine(line);
+  const amountBeforeRounding = calculateOrderLine(line).amount;
   const drivers = getOrderLineDrivers(line);
   const amountDerived = drivers.length === 2 && !drivers.includes("amount");
   const priceDerived = drivers.length === 2 && !drivers.includes("price");
   const weightDerived = drivers.length === 2 && !drivers.includes("weight");
+  const amountIsExpression = drivers.includes("amount") && hasArithmeticOperator(line.amount);
+  const showAmountBeforeRounding = amountBeforeRounding > 0 && (
+    amountDerived
+    || amountIsExpression
+    || Math.abs(amountBeforeRounding - calculated.amount) > Number.EPSILON
+  );
   const inputClasses = "mt-0.5 h-8 rounded-lg border-[#DDD] px-2 text-[10px] font-black focus-visible:ring-[#96342F] sm:text-xs lg:h-9 lg:rounded-xl";
   const labelClasses = "text-[9px] font-black uppercase text-[#777] sm:text-[10px]";
   const footerClasses = "mt-0.5 block min-h-3 truncate text-[8px] font-bold";
@@ -309,7 +317,7 @@ function EditableOrderLineCard({ orderId, item, line, onChange, disabled }) {
           value={amountDerived && calculated.amount > 0 ? formatInputNumber(calculated.amount, 0) : amountDerived ? "" : line.amount}
           derived={amountDerived}
           maximumFractionDigits={0}
-          footer={amountDerived ? "คำนวณอัตโนมัติ" : hasArithmeticOperator(line.amount) ? `รวม ${formatInputNumber(calculated.amount, 0)}` : ""}
+          footer={showAmountBeforeRounding ? `ก่อนปัด ฿${formatInputNumber(amountBeforeRounding, 6)}` : amountDerived ? "คำนวณอัตโนมัติ" : amountIsExpression ? `รวม ${formatInputNumber(calculated.amount, 0)}` : ""}
           labelClassName={labelClasses}
           inputClassName={inputClasses}
           footerClassName={footerClasses}

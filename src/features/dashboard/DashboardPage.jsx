@@ -10,9 +10,11 @@ import {
 } from "lucide-react";
 import { AppShell, CardBlock, DashCard, PageTitle, SegmentedControl } from "@/components/pos/common";
 import { BarChart, DonutChart, HorizontalStatusChart, MiniLineChart } from "@/components/pos/charts";
-import { formatThaiDate, getOrderDateKey, getOrderTimeLabel } from "@/domain/pos";
+import { formatDateKey, formatThaiDate, getOrderDateKey, getOrderTimeLabel } from "@/domain/pos";
 import CustomerBillMonitor from "@/features/dashboard/components/CustomerBillMonitor";
+import DashboardSection from "@/features/dashboard/components/DashboardSection";
 import DashboardScrollArea from "@/features/dashboard/components/DashboardScrollArea";
+import ReceivingTrendChart from "@/features/dashboard/components/ReceivingTrendChart";
 import ReceivingWeightChart from "@/features/dashboard/components/ReceivingWeightChart";
 import { getOrderPaymentSummary } from "@/features/payments/orderPayments";
 
@@ -117,10 +119,14 @@ export default function DashboardPage({
   paymentChartData,
   deliveryChartData,
   canManageReceiving,
-  receivingWeightSummary,
-  receivingLoading,
-  receivingError,
-  receivingMonth,
+  receivingWeightRange,
+  onReceivingWeightRangeChange,
+  receivingWeightMonth,
+  onReceivingWeightMonthChange,
+  receivingWeightBreakdown,
+  receivingDashboardRange,
+  onReceivingDashboardRangeChange,
+  receivingDashboard,
   onOpenReceiving,
   orders,
   canManageMergedBills,
@@ -151,14 +157,15 @@ export default function DashboardPage({
         <PageTitle title="Dashboard" subtitle="สรุปยอดขาย ลูกค้า สินค้า เงินค้าง งานส่ง น้ำหนัก และผลกระทบราคา" compact dense />
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5 sm:gap-2.5 md:grid-cols-3 xl:grid-cols-6 lg:gap-4">
-        <DashCard label="ยอดขายรวม" value={`฿${dashboard.totalSales.toLocaleString()}`} icon={BarChart3} color="#96342F" />
-        <DashCard label="ยอดจ่ายแล้ว" value={`฿${dashboard.paidTotal.toLocaleString()}`} icon={CheckCircle2} color="#16A34A" />
-        <DashCard label="ยอดยังไม่จ่าย" value={`฿${dashboard.unpaidTotal.toLocaleString()}`} icon={XCircle} color="#DC2626" />
-        <DashCard label="รอจัดส่ง" value={dashboard.pendingCount} icon={Truck} color="#F59E0B" />
-        <DashCard label="เฉลี่ยต่อบิล" value={`฿${averageBill.toLocaleString()}`} icon={ReceiptText} color="#8B5CF6" />
-        <DashCard label="น้ำหนักรวม" value={`${totalKg.toFixed(3)} กก.`} icon={Scale} color="#2563EB" valueClassName="text-sm tracking-[-0.03em] tabular-nums sm:text-base lg:text-xl" />
-      </div>
+      <DashboardSection tone="sales">
+        <div className="grid grid-cols-2 gap-1.5 sm:gap-2.5 md:grid-cols-3 xl:grid-cols-6 lg:gap-4">
+          <DashCard label="ยอดขายรวม" value={`฿${dashboard.totalSales.toLocaleString()}`} icon={BarChart3} color="#96342F" />
+          <DashCard label="ยอดจ่ายแล้ว" value={`฿${dashboard.paidTotal.toLocaleString()}`} icon={CheckCircle2} color="#16A34A" />
+          <DashCard label="ยอดยังไม่จ่าย" value={`฿${dashboard.unpaidTotal.toLocaleString()}`} icon={XCircle} color="#DC2626" />
+          <DashCard label="รอจัดส่ง" value={dashboard.pendingCount} icon={Truck} color="#F59E0B" />
+          <DashCard label="เฉลี่ยต่อบิล" value={`฿${averageBill.toLocaleString()}`} icon={ReceiptText} color="#8B5CF6" />
+          <DashCard label="น้ำหนักรวม" value={`${totalKg.toFixed(3)} กก.`} icon={Scale} color="#96342F" valueClassName="text-sm tracking-[-0.03em] tabular-nums sm:text-base lg:text-xl" />
+        </div>
 
       <div className="mt-3 grid items-stretch gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(400px,0.9fr)]">
         <CardBlock compact className="h-full"
@@ -179,7 +186,7 @@ export default function DashboardPage({
         </CardBlock>
       </div>
 
-      <div className="mt-3 grid items-stretch gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[1fr_1fr]">
+      <div className="mt-3 grid min-w-0 items-stretch gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <CustomerBillMonitor
           customers={customers}
           orders={orders}
@@ -199,8 +206,8 @@ export default function DashboardPage({
           mergedBillBusy={mergedBillBusy}
           mergedBillError={mergedBillError}
         />
-        <CardBlock compact className="h-full" title="Top สินค้าขายดี">
-          <DashboardScrollArea label="รายการสินค้าขายดี">
+        <CardBlock compact className="h-full min-w-0 max-w-full overflow-hidden" title="Top สินค้าขายดี">
+          <DashboardScrollArea label="รายการสินค้าขายดี" className="w-full max-w-full overflow-x-hidden">
             <BarChart data={productSalesData.slice(0, 8)} valuePrefix="฿" color="#742622" subLabel="ครั้ง" showKg />
           </DashboardScrollArea>
         </CardBlock>
@@ -243,31 +250,84 @@ export default function DashboardPage({
           </CardBlock>
         </div>
       </div>
+      </DashboardSection>
 
       {canManageReceiving && (
-        <div className="mt-3 lg:mt-6">
+        <DashboardSection tone="receiving">
+        <div className="space-y-3 lg:space-y-6">
           <CardBlock
             compact
-            title="รับหมูเดือนนี้"
+            className="min-w-0 max-w-full overflow-hidden"
+            title={receivingDashboardRange === "daily"
+              ? "ยอดรับหมูรายวัน"
+              : receivingDashboardRange === "monthly"
+                ? "ยอดรับหมูรายเดือน"
+                : "ยอดรับหมูรายปี"}
             action={(
-              <button
-                type="button"
-                onClick={onOpenReceiving}
-                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-[#D9AAA6] px-2.5 text-[10px] font-black text-[#96342F] transition hover:bg-[#FCF8F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#96342F] focus-visible:ring-offset-2"
-              >
-                ดูประวัติ <ArrowRight size={14} aria-hidden="true" />
-              </button>
+              <SegmentedControl
+                value={receivingDashboardRange}
+                onChange={onReceivingDashboardRangeChange}
+                options={[["daily", "รายวัน"], ["monthly", "รายเดือน"], ["yearly", "รายปี"]]}
+                compact
+              />
+            )}
+          >
+            <ReceivingTrendChart
+              summary={receivingDashboard?.summary}
+              trend={receivingDashboard?.trend}
+              loading={receivingDashboard?.loading}
+              error={receivingDashboard?.error}
+              onRetry={receivingDashboard?.retry}
+            />
+          </CardBlock>
+          <CardBlock
+            compact
+            title={receivingWeightRange === "yearly" ? "รับหมูปีนี้" : "รับหมูรายเดือน"}
+            action={(
+              <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+                <SegmentedControl
+                  value={receivingWeightRange}
+                  onChange={onReceivingWeightRangeChange}
+                  options={[["monthly", "รายเดือน"], ["yearly", "รายปี"]]}
+                  compact
+                />
+                {receivingWeightRange === "monthly" && (
+                  <label className="min-w-0 sm:w-[150px]">
+                    <span className="sr-only">เลือกเดือนรับหมู</span>
+                    <input
+                      type="month"
+                      value={receivingWeightMonth}
+                      max={formatDateKey(new Date()).slice(0, 7)}
+                      onChange={(event) => {
+                        if (event.target.value) onReceivingWeightMonthChange(event.target.value);
+                      }}
+                      aria-label="เลือกเดือนรับหมู"
+                      className="h-8 w-full min-w-0 rounded-lg border border-[#D9AAA6] bg-white px-2 text-[10px] font-black text-[#742622] outline-none transition focus:border-[#96342F] focus:ring-2 focus:ring-[#EAC9C6]"
+                    />
+                  </label>
+                )}
+                <button
+                  type="button"
+                  onClick={onOpenReceiving}
+                  className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#D9AAA6] px-2.5 text-[10px] font-black text-[#96342F] transition hover:bg-[#FCF8F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#96342F] focus-visible:ring-offset-2"
+                >
+                  ดูประวัติ <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              </div>
             )}
           >
             <ReceivingWeightChart
-              summary={receivingWeightSummary}
-              loading={receivingLoading}
-              error={receivingError}
-              monthKey={receivingMonth}
-              onOpenReceiving={onOpenReceiving}
+              summary={receivingWeightBreakdown?.summary}
+              data={receivingWeightBreakdown?.data}
+              loading={receivingWeightBreakdown?.loading}
+              error={receivingWeightBreakdown?.error}
+              periodLabel={receivingWeightBreakdown?.periodLabel}
+              range={receivingWeightRange}
+              onRetry={receivingWeightBreakdown?.retry}
             />
           </CardBlock>
         </div>
+        </DashboardSection>
       )}
 
       {mergedBillReceiptSurface}

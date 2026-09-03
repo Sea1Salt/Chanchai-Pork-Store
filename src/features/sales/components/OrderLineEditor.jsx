@@ -1,6 +1,7 @@
 import React from "react";
 import { Trash2 } from "lucide-react";
 import {
+  calculateOrderLine,
   calculateSalesOrderLine,
   formatInputNumber,
   getOrderLineDrivers,
@@ -19,6 +20,7 @@ export default function OrderLineEditor({
   if (!line) return null;
 
   const calculated = calculateSalesOrderLine(line);
+  const amountBeforeRounding = calculateOrderLine(line).amount;
   const drivers = getOrderLineDrivers(line);
   const amountDerived = drivers.length === 2 && !drivers.includes("amount");
   const weightDerived = drivers.length === 2 && !drivers.includes("weight");
@@ -26,6 +28,11 @@ export default function OrderLineEditor({
   const amountIsExpression = drivers.includes("amount") && hasArithmeticOperator(line.amount);
   const priceIsExpression = drivers.includes("price") && hasArithmeticOperator(line.price);
   const weightIsExpression = drivers.includes("weight") && hasArithmeticOperator(line.weight);
+  const showAmountBeforeRounding = amountBeforeRounding > 0 && (
+    amountDerived
+    || amountIsExpression
+    || Math.abs(amountBeforeRounding - calculated.amount) > Number.EPSILON
+  );
 
   return (
     <div className="overflow-hidden rounded-xl border border-[#E5E5E5] bg-white shadow-sm lg:rounded-2xl">
@@ -75,7 +82,9 @@ export default function OrderLineEditor({
             inputClassName="mt-1 h-8 rounded-lg px-2 text-xs font-black focus-visible:ring-[#96342F] lg:h-10 lg:rounded-xl lg:px-3 lg:text-base"
             footerClassName="mt-1 block truncate text-[8px] font-bold lg:text-[10px]"
             footer={
-              amountDerived
+              showAmountBeforeRounding
+                ? `ก่อนปัด ฿${formatInputNumber(amountBeforeRounding, 6)}`
+                : amountDerived
                 ? "คำนวณอัตโนมัติ"
                 : amountIsExpression
                   ? `รวม ${formatInputNumber(calculated.amount, 0)} บาท`

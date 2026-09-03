@@ -54,6 +54,8 @@ const API_ACTIONS = {
   updateMergedBillStatus: true,
   cancelMergedBill: true,
   getPorkReceipts: true,
+  getPorkReceivingDashboard: true,
+  getPorkReceivingWeightBreakdown: true,
   createPorkReceipt: true,
   updatePorkReceipt: true,
   deletePorkReceipt: true,
@@ -75,6 +77,8 @@ const READ_ONLY_ACTIONS = {
   getInitialData: true,
   getSellers: true,
   getPorkReceipts: true,
+  getPorkReceivingDashboard: true,
+  getPorkReceivingWeightBreakdown: true,
   getProducts: true,
 };
 
@@ -1356,7 +1360,7 @@ function repairProductCatalog() {
 function setAppToken() {
   const token = Utilities.getUuid().replace(/-/g, "");
   PropertiesService.getScriptProperties().setProperty(APP_TOKEN_PROPERTY, token);
-  Logger.log("Use this token in VITE_GOOGLE_SCRIPT_TOKEN:");
+  Logger.log("Use this token in the server-only GOOGLE_SCRIPT_TOKEN:");
   Logger.log(token);
   return token;
 }
@@ -1437,6 +1441,8 @@ function dispatchAction_(action, payload) {
   if (action === "updateMergedBillStatus") return updateMergedBillStatus_(payload);
   if (action === "cancelMergedBill") return cancelMergedBill_(payload);
   if (action === "getPorkReceipts") return getPorkReceipts_(payload);
+  if (action === "getPorkReceivingDashboard") return getPorkReceivingDashboard_(payload);
+  if (action === "getPorkReceivingWeightBreakdown") return getPorkReceivingWeightBreakdown_(payload);
   if (action === "createPorkReceipt") return createPorkReceipt_(payload);
   if (action === "updatePorkReceipt") return updatePorkReceipt_(payload);
   if (action === "deletePorkReceipt") return deletePorkReceipt_(payload);
@@ -2900,6 +2906,340 @@ function assertReceivingActor_(actor) {
   return seller;
 }
 
+function getPorkReceivingDashboard_(payload) {
+  assertReceivingActor_(payload && payload.actor);
+  const range = validatePorkReceivingDashboardRange_(payload && payload.range);
+  const receipts = readObjects_("PorkReceipts");
+  return {
+    ok: true,
+    ...buildPorkReceivingDashboard_(receipts, range, new Date()),
+  };
+}
+
+function validatePorkReceivingDashboardRange_(value) {
+  const range = String(value || "").trim();
+  if (["daily", "monthly", "yearly"].indexOf(range) === -1) {
+    throw apiError_(
+      "INVALID_DASHBOARD_RANGE",
+      "Receiving dashboard range must be daily, monthly, or yearly."
+    );
+  }
+  return range;
+}
+
+function buildPorkReceivingDashboard_(receipts, range, referenceDate) {
+  const timezone = Session.getScriptTimeZone();
+  const safeRange = validatePorkReceivingDashboardRange_(range);
+  const todayKey = Utilities.formatDate(referenceDate || new Date(), timezone, "yyyy-MM-dd");
+  const buckets = buildPorkReceivingDashboardBuckets_(safeRange, todayKey);
+  const bucketsByKey = buckets.reduce((record, bucket) => {
+    record[bucket.key] = bucket;
+    return record;
+  }, {});
+
+  (receipts || []).forEach((receipt) => {
+    const dateKey = getPorkReceivingDashboardDateKey_(receipt && receipt.receivedAt, timezone);
+    const bucketKey = getPorkReceivingDashboardBucketKey_(dateKey, safeRange);
+    const bucket = bucketsByKey[bucketKey];
+    if (!bucket) return;
+
+    bucket.totalCost += normalizePorkReceivingDashboardTotal_(receipt && receipt.totalCost);
+    bucket.totalWeight += normalizePorkReceivingDashboardTotal_(receipt && receipt.totalWeight);
+    bucket.receiptCount += 1;
+  });
+
+  const summaryRaw = buckets.reduce((summary, bucket) => ({
+    totalCost: summary.totalCost + bucket.totalCost,
+    totalWeight: summary.totalWeight + bucket.totalWeight,
+    receiptCount: summary.receiptCount + bucket.receiptCount,
+  }), { totalCost: 0, totalWeight: 0, receiptCount: 0 });
+
+  return {
+    range: safeRange,
+    summary: finalizePorkReceivingDashboardTotals_(summaryRaw),
+    trend: buckets.map(finalizePorkReceivingDashboardBucket_),
+  };
+}
+
+function buildPorkReceivingDashboardBuckets_(range, todayKey) {
+  const today = parsePorkReceivingDashboardDateKey_(todayKey);
+  if (!today) throw apiError_("INVALID_DATE", "Invalid receiving dashboard reference date.");
+  const buckets = [];
+
+  if (range === "daily") {
+    for (let offset = 13; offset >= 0; offset -= 1) {
+      const date = new Date(Date.UTC(today.year, today.month - 1, today.day - offset, 12));
+      const year = date.getUTCFullYear();
+      const month = date.getUTCMonth() + 1;
+      const day = date.getUTCDate();
+      buckets.push({
+        key: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+        label: `${day} ${getThaiMonthAbbreviation_(month)}`,
+        totalCost: 0,
+        totalWeight: 0,
+        receiptCount: 0,
+      });
+    }
+    return buckets;
+  }
+
+  if (range === "monthly") {
+    const currentMonthIndex = (today.year * 12) + today.month - 1;
+    for (let offset = 11; offset >= 0; offset -= 1) {
+      const monthIndex = currentMonthIndex - offset;
+      const year = Math.floor(monthIndex / 12);
+      const month = (monthIndex % 12) + 1;
+      buckets.push({
+        key: `${year}-${String(month).padStart(2, "0")}`,
+        label: `${getThaiMonthAbbreviation_(month)} ${String(year + 543).slice(-2)}`,
+        totalCost: 0,
+        totalWeight: 0,
+        receiptCount: 0,
+      });
+    }
+    return buckets;
+  }
+
+  for (let year = today.year - 4; year <= today.year; year += 1) {
+    buckets.push({
+      key: String(year),
+      label: String(year + 543),
+      totalCost: 0,
+      totalWeight: 0,
+      receiptCount: 0,
+    });
+  }
+  return buckets;
+}
+
+function getPorkReceivingDashboardDateKey_(dateValue, timezone) {
+  if (dateValue instanceof Date) {
+    return Number.isNaN(dateValue.getTime())
+      ? ""
+      : Utilities.formatDate(dateValue, timezone, "yyyy-MM-dd");
+  }
+
+  const text = String(dateValue || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return parsePorkReceivingDashboardDateKey_(text) ? text : "";
+  }
+  const date = new Date(text);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : Utilities.formatDate(date, timezone, "yyyy-MM-dd");
+}
+
+function getPorkReceivingDashboardBucketKey_(dateKey, range) {
+  if (!dateKey) return "";
+  if (range === "daily") return dateKey;
+  if (range === "monthly") return dateKey.slice(0, 7);
+  return dateKey.slice(0, 4);
+}
+
+function parsePorkReceivingDashboardDateKey_(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ""));
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day, 12));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() + 1 !== month ||
+    date.getUTCDate() !== day
+  ) return null;
+  return { year, month, day };
+}
+
+function getThaiMonthAbbreviation_(month) {
+  return ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."][month - 1] || "";
+}
+
+function normalizePorkReceivingDashboardTotal_(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : 0;
+}
+
+function roundPorkReceivingDashboardNumber_(value, decimalPlaces) {
+  const factor = 10 ** decimalPlaces;
+  return Math.round((Number(value || 0) + Number.EPSILON) * factor) / factor;
+}
+
+function finalizePorkReceivingDashboardTotals_(totals) {
+  const rawTotalCost = normalizePorkReceivingDashboardTotal_(totals.totalCost);
+  const rawTotalWeight = normalizePorkReceivingDashboardTotal_(totals.totalWeight);
+  return {
+    totalCost: roundPorkReceivingDashboardNumber_(rawTotalCost, 2),
+    totalWeight: roundPorkReceivingDashboardNumber_(rawTotalWeight, 3),
+    averageCostPerKg: rawTotalWeight > 0
+      ? roundPorkReceivingDashboardNumber_(rawTotalCost / rawTotalWeight, 2)
+      : 0,
+    receiptCount: Math.max(0, Number(totals.receiptCount || 0)),
+  };
+}
+
+function finalizePorkReceivingDashboardBucket_(bucket) {
+  return {
+    key: bucket.key,
+    label: bucket.label,
+    ...finalizePorkReceivingDashboardTotals_(bucket),
+  };
+}
+
+function getPorkReceivingWeightBreakdown_(payload) {
+  assertReceivingActor_(payload && payload.actor);
+  const range = validatePorkReceivingWeightRange_(payload && payload.range);
+  const period = getRequestedPorkReceivingWeightPeriod_(
+    range,
+    payload && payload.periodKey,
+    new Date()
+  );
+  const receipts = readObjects_("PorkReceipts").filter((receipt) => (
+    getPorkReceivingWeightPeriodKey_(receipt && receipt.receivedAt, range, period.timezone) === period.key
+  ));
+  const receiptIds = receipts.reduce((record, receipt) => {
+    const receiptId = String(receipt && receipt.receiptId || "").trim();
+    if (receiptId) record[receiptId] = true;
+    return record;
+  }, {});
+  const items = Object.keys(receiptIds).length === 0
+    ? []
+    : readObjects_("PorkReceiptItems").filter((item) => receiptIds[String(item && item.receiptId || "")]);
+
+  return {
+    ok: true,
+    ...buildPorkReceivingWeightBreakdown_(receipts, items, range, period),
+  };
+}
+
+function validatePorkReceivingWeightRange_(value) {
+  const range = String(value || "").trim();
+  if (["monthly", "yearly"].indexOf(range) === -1) {
+    throw apiError_(
+      "INVALID_RECEIVING_WEIGHT_RANGE",
+      "Receiving weight range must be monthly or yearly."
+    );
+  }
+  return range;
+}
+
+function getCurrentPorkReceivingWeightPeriod_(range, referenceDate) {
+  const safeRange = validatePorkReceivingWeightRange_(range);
+  const timezone = Session.getScriptTimeZone();
+  const todayKey = Utilities.formatDate(referenceDate || new Date(), timezone, "yyyy-MM-dd");
+  const parsed = parsePorkReceivingDashboardDateKey_(todayKey);
+  if (!parsed) throw apiError_("INVALID_DATE", "Invalid receiving weight reference date.");
+  const buddhistYear = parsed.year + 543;
+  return safeRange === "monthly"
+    ? {
+      key: `${parsed.year}-${String(parsed.month).padStart(2, "0")}`,
+      label: `${getThaiMonthName_(parsed.month)} ${buddhistYear}`,
+      timezone,
+    }
+    : {
+      key: String(parsed.year),
+      label: `ปี ${buddhistYear}`,
+      timezone,
+    };
+}
+
+function getRequestedPorkReceivingWeightPeriod_(range, requestedPeriodKey, referenceDate) {
+  const safeRange = validatePorkReceivingWeightRange_(range);
+  const currentPeriod = getCurrentPorkReceivingWeightPeriod_(safeRange, referenceDate);
+  if (safeRange !== "monthly") return currentPeriod;
+
+  const periodKey = String(requestedPeriodKey || "").trim();
+  if (!periodKey) return currentPeriod;
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodKey)) {
+    throw apiError_("INVALID_MONTH", "Month must use YYYY-MM format.");
+  }
+
+  const parts = periodKey.split("-");
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  return {
+    key: periodKey,
+    label: `${getThaiMonthName_(month)} ${year + 543}`,
+    timezone: currentPeriod.timezone,
+  };
+}
+
+function getPorkReceivingWeightPeriodKey_(dateValue, range, timezone) {
+  const dateKey = getPorkReceivingDashboardDateKey_(dateValue, timezone);
+  if (!dateKey) return "";
+  return range === "monthly" ? dateKey.slice(0, 7) : dateKey.slice(0, 4);
+}
+
+function normalizePorkReceivingWeightTypeName_(value) {
+  return String(value || "").trim().replace(/\s+/g, " ");
+}
+
+function buildPorkReceivingWeightBreakdown_(receipts, items, range, period) {
+  const safeRange = validatePorkReceivingWeightRange_(range);
+  const safePeriod = period || getCurrentPorkReceivingWeightPeriod_(safeRange, new Date());
+  const groups = {};
+
+  (items || []).forEach((item) => {
+    const weight = normalizePorkReceivingDashboardTotal_(item && item.weight);
+    if (weight <= 0) return;
+    const name = normalizePorkReceivingWeightTypeName_(item && item.name);
+    const productId = String(item && item.productId || "unknown").trim();
+    const key = String(name || productId || "unknown").toLocaleLowerCase("th-TH");
+    if (!groups[key]) {
+      groups[key] = {
+        key,
+        label: name || "ไม่ระบุประเภท",
+        itemCount: 0,
+        totalWeight: 0,
+      };
+    }
+    groups[key].itemCount += 1;
+    groups[key].totalWeight += weight;
+  });
+
+  const data = Object.keys(groups)
+    .map((key) => ({
+      ...groups[key],
+      totalWeight: roundPorkReceivingDashboardNumber_(groups[key].totalWeight, 3),
+    }))
+    .sort((left, right) => (
+      right.totalWeight - left.totalWeight
+      || left.label.localeCompare(right.label, "th-TH", { sensitivity: "base" })
+    ));
+
+  return {
+    range: safeRange,
+    periodKey: safePeriod.key,
+    periodLabel: safePeriod.label,
+    summary: {
+      totalWeight: roundPorkReceivingDashboardNumber_(
+        data.reduce((total, item) => total + item.totalWeight, 0),
+        3
+      ),
+      receiptCount: Math.max(0, (receipts || []).length),
+      typeCount: data.length,
+    },
+    data,
+  };
+}
+
+function getThaiMonthName_(month) {
+  return [
+    "มกราคม",
+    "กุมภาพันธ์",
+    "มีนาคม",
+    "เมษายน",
+    "พฤษภาคม",
+    "มิถุนายน",
+    "กรกฎาคม",
+    "สิงหาคม",
+    "กันยายน",
+    "ตุลาคม",
+    "พฤศจิกายน",
+    "ธันวาคม",
+  ][month - 1] || "";
+}
+
 function getPorkReceipts_(payload) {
   assertReceivingActor_(payload && payload.actor);
   const month = String(payload && payload.month || "").trim();
@@ -3986,6 +4326,7 @@ function getPublicErrorMessage_(error) {
     ORDER_HAS_PAYMENTS: true,
     INVALID_RECEIPT: true,
     INVALID_MONTH: true,
+    INVALID_DASHBOARD_RANGE: true,
     INVALID_DATE: true,
     RECEIPT_CONFLICT: true,
     RECEIPT_NOT_FOUND: true,

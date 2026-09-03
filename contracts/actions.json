@@ -14,6 +14,8 @@
     "updateMergedBillStatus": { "channel": "pos", "readOnly": false, "roles": ["Manager", "Admin"] },
     "cancelMergedBill": { "channel": "pos", "readOnly": false, "roles": ["Manager", "Admin"] },
     "getPorkReceipts": { "channel": "pos", "readOnly": true, "roles": ["Manager", "Admin"] },
+    "getPorkReceivingDashboard": { "channel": "pos", "readOnly": true, "roles": ["Manager", "Admin"] },
+    "getPorkReceivingWeightBreakdown": { "channel": "pos", "readOnly": true, "roles": ["Manager", "Admin"] },
     "createPorkReceipt": { "channel": "pos", "readOnly": false, "roles": ["Manager", "Admin"] },
     "updatePorkReceipt": { "channel": "pos", "readOnly": false, "roles": ["Manager", "Admin"] },
     "deletePorkReceipt": { "channel": "pos", "readOnly": false, "roles": ["Manager", "Admin"] },
