@@ -405,16 +405,15 @@ select {
     z-index: auto;
   }
 
-  .sale-receipt-print-surface {
+}
+
+/* One physical layout for thermal printing and downloaded PDFs. */
+  .roll-receipt-print-surface {
     page: epson-receipt;
     width: 76mm;
   }
 
-  .sale-receipt-print-surface .receipt-paper {
-    display: none;
-  }
-
-  .sale-receipt-print-surface .receipt-roll-paper {
+  .roll-receipt-print-surface .receipt-roll-paper {
     background: #fff;
     box-sizing: border-box;
     color: #000;
@@ -422,7 +421,7 @@ select {
     font-family: Tahoma, "Noto Sans Thai", sans-serif;
     font-size: 11px;
     font-weight: 500;
-    line-height: 1.38;
+    line-height: 1.55;
     min-height: 0;
     overflow: hidden;
     overflow-wrap: anywhere;
@@ -478,7 +477,7 @@ select {
     display: grid;
     gap: 2mm;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
-    padding: 0.35mm 0;
+    padding: 0.5mm 0 1mm;
   }
 
   .receipt-roll-meta span,
@@ -548,7 +547,7 @@ select {
   .receipt-roll-payment .receipt-roll-outstanding {
     border: 1px solid #000;
     margin-top: 1mm;
-    padding: 1mm 1.5mm;
+    padding: 1mm 1.5mm 2mm;
   }
 
   .receipt-roll-footer p {
@@ -567,8 +566,6 @@ select {
     margin-top: 3mm !important;
     text-align: center;
   }
-}
-
 @page epson-receipt {
   size: 76mm auto;
   margin: 0;

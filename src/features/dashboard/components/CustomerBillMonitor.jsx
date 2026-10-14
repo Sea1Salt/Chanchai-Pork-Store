@@ -107,8 +107,8 @@ export default function CustomerBillMonitor(props) {
   };
   const mergeUnavailable = mergedBillsMigrationRequired || mergedBillsBackendUnsupported;
   const unavailableText = mergedBillsBackendUnsupported
-    ? "ยังไม่พร้อมรวมบิล: Apps Script ที่เชื่อมต่อยังไม่รองรับฟีเจอร์นี้ กรุณาตรวจ Web App URL และ deploy เวอร์ชันล่าสุด"
-    : "ยังไม่พร้อมรวมบิล: ต้อง migrate Google Sheets ก่อน";
+    ? "ยังไม่พร้อมรวมบิล: ระบบข้อมูลยังไม่รองรับฟีเจอร์นี้ กรุณาติดต่อผู้ดูแลระบบ"
+    : "ยังไม่พร้อมรวมบิล: ต้องอัปเดตฐานข้อมูลก่อน กรุณาติดต่อผู้ดูแลระบบ";
   return (
     <>
       <CardBlock

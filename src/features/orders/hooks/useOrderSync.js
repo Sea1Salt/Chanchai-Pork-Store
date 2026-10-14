@@ -38,7 +38,7 @@ function buildOrderPayload(order, { sellerId, generalCustomerId }) {
 
 export default function useOrderSync({
   orders,
-  sheetsEnabled,
+  backendEnabled,
   sellerId,
   generalCustomerId,
   setOrders,
@@ -49,7 +49,7 @@ export default function useOrderSync({
   persistCustomerProfile,
 }) {
   async function syncOrder(orderSnapshot, { syncProfileLinesSnapshot = null } = {}) {
-    setSyncStatus((current) => ({ ...current, loading: sheetsEnabled, error: "" }));
+    setSyncStatus((current) => ({ ...current, loading: backendEnabled, error: "" }));
     setOrders((current) =>
       current.map((order) =>
         sameOrderSyncTarget(order, orderSnapshot)
@@ -61,11 +61,11 @@ export default function useOrderSync({
     try {
       let persistedOrder = {
         ...orderSnapshot,
-        sheetSyncStatus: sheetsEnabled ? "pending" : "synced",
+        sheetSyncStatus: backendEnabled ? "pending" : "synced",
         sheetSyncError: "",
       };
 
-      if (sheetsEnabled) {
+      if (backendEnabled) {
         const result = await createOrder(
           buildOrderPayload(orderSnapshot, { sellerId, generalCustomerId })
         );
@@ -97,13 +97,16 @@ export default function useOrderSync({
       }
       return persistedOrder;
     } catch (error) {
+      const syncError = error?.code === "PRODUCT_NOT_FOUND"
+        ? "สินค้าบางรายการไม่มีในฐานข้อมูลหรือถูกปิดใช้งาน กรุณาตรวจรายการสินค้าแล้วเปิดบิลใหม่"
+        : error?.message || "บันทึกข้อมูลไม่สำเร็จ";
       setOrders((current) =>
         current.map((order) =>
           sameOrderSyncTarget(order, orderSnapshot)
             ? {
                 ...order,
                 sheetSyncStatus: "failed",
-                sheetSyncError: error?.message || "บันทึกข้อมูลไม่สำเร็จ",
+                sheetSyncError: syncError,
               }
             : order
         )

@@ -10,6 +10,12 @@ export function roundReceiptWeight(value) {
   return Math.round((weight + Number.EPSILON) * 1_000) / 1_000;
 }
 
+export function roundReceiptUnitCost(value) {
+  const unitCost = Number(value || 0);
+  if (!Number.isFinite(unitCost)) return 0;
+  return Math.round((unitCost + Number.EPSILON) * 10_000) / 10_000;
+}
+
 export function floorReceiptLineAmount(value) {
   const amount = Number(value || 0);
   if (!Number.isFinite(amount)) return 0;
@@ -27,6 +33,17 @@ export function calculateReceiptLine(line = {}) {
   return {
     ...calculated,
     amount: floorReceiptLineAmount(calculated.amount),
+    price: roundReceiptUnitCost(calculated.price),
+  };
+}
+
+export function normalizeReceiptForSync(receipt = {}) {
+  return {
+    ...receipt,
+    items: (receipt.items || []).map((item) => ({
+      ...item,
+      unitCost: roundReceiptUnitCost(item.unitCost),
+    })),
   };
 }
 

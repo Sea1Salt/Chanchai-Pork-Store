@@ -20,7 +20,7 @@ const publicFiles = [
   ...walkTextFiles(path.join(root, "src")),
   ...walkTextFiles(path.join(root, "public")),
 ].map((file) => path.relative(root, file).replaceAll("\\", "/"));
-const serverSecretNames = /GOOGLE_SCRIPT_TOKEN|SESSION_SECRET|PORK_POS_APP_TOKEN|PIN_PEPPER_PROPERTY/;
+const serverSecretNames = /GOOGLE_SCRIPT_TOKEN|SESSION_SECRET|PORK_POS_APP_TOKEN|PIN_PEPPER_PROPERTY|PORK_POS_PIN_PEPPER|Authentication__|ConnectionStrings__/;
 
 for (const file of publicFiles) {
   const absolute = path.join(root, file);
@@ -29,7 +29,17 @@ for (const file of publicFiles) {
   if (serverSecretNames.test(contents)) fail(`Server-only secret name appears in public code: ${file}`);
 }
 
-console.log(`Security boundary verification passed for ${publicFiles.length} public files.`);
+const runtimeFiles = ["src", "api", "server"]
+  .flatMap((directory) => walkTextFiles(path.join(root, directory)))
+  .filter((file) => /\.(?:js|jsx|ts|tsx)$/.test(file));
+const retiredProviderReferences = /GOOGLE_SCRIPT_|script\.google\.com|sheets\.googleapis\.com|SpreadsheetApp|googleSheetsApi|apps-script-client|google-sheets-repository/;
+for (const file of runtimeFiles) {
+  if (retiredProviderReferences.test(fs.readFileSync(file, "utf8"))) {
+    fail(`Retired data-provider dependency appears in runtime code: ${path.relative(root, file)}`);
+  }
+}
+
+console.log(`Security boundary verification passed for ${publicFiles.length} public files; runtime is .NET-only.`);
 
 function walkTextFiles(directory) {
   if (!fs.existsSync(directory)) return [];

@@ -3,7 +3,7 @@
 This tree belongs to `frontend_agent`. Use `$pork-pos-frontend`; use `$pork-pos-ui-verification` when behavior or presentation changes.
 
 - Keep network access inside `src/services/posApi.js` and same-origin `/api` routes.
-- Do not introduce Apps Script URLs, tokens, session secrets, or direct Google Sheets calls.
+- Do not introduce backend target URLs, credentials, session secrets, or direct SQL calls into browser code.
 - Preserve Admin, Manager, and Seller visibility rules; hiding a control is not a substitute for backend authorization.
 - Provide explicit loading, success, empty, validation, and error states for mutations.
 - Prevent duplicate submissions while requests are pending and reconcile optimistic state after failures.

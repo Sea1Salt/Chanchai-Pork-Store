@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  ChevronLeft, ChevronRight, FileDown, PackagePlus, Pencil, Plus, Printer, RefreshCw, Search, Trash2, X,
+  FileDown, PackagePlus, Pencil, Plus, Printer, RefreshCw, Search, Trash2, X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AppShell, PageTitle, SegmentedControl } from "@/components/pos/common";
+import CalendarPanel from "@/components/pos/CalendarPanel";
 import {
-  buildCalendarDays, calculateOrderLine, formatInputNumber, formatThaiDate, formatThaiMonth,
-  getOrderLineDrivers, hasArithmeticOperator, shiftMonth,
+  buildCalendarDays, calculateOrderLine, formatInputNumber, formatThaiDate,
+  getOrderLineDrivers, hasArithmeticOperator,
 } from "@/domain/pos";
 import {
   calculateReceiptLine,
@@ -82,7 +83,9 @@ function CompactLineInput({ label, value, derived, footer, onChange, normalizeCo
 
 function CompactLineCard({ product, line, onUpdate, onRemove, onClear }) {
   const calculated = calculateReceiptLine(line);
-  const amountBeforeRounding = calculateOrderLine(line).amount;
+  const rawLine = calculateOrderLine(line);
+  const amountBeforeRounding = rawLine.amount;
+  const rawUnitCost = rawLine.price;
   const drivers = getOrderLineDrivers(line);
   const amountDerived = drivers.length === 2 && !drivers.includes("amount");
   const weightDerived = drivers.length === 2 && !drivers.includes("weight");
@@ -93,11 +96,18 @@ function CompactLineCard({ product, line, onUpdate, onRemove, onClear }) {
     || amountIsExpression
     || Math.abs(amountBeforeRounding - calculated.amount) > Number.EPSILON
   );
+  const priceFooter = priceDerived
+    ? "คำนวณอัตโนมัติ · ไม่เกิน 4 ตำแหน่ง"
+    : rawUnitCost > 0 && rawUnitCost !== calculated.price
+      ? `บันทึก ${formatInputNumber(calculated.price, 4)} /กก.`
+      : hasArithmeticOperator(line.price)
+        ? `รวม ${formatInputNumber(calculated.price, 4)}`
+        : "";
   return <div className="rounded-lg border bg-white p-2 shadow-sm sm:rounded-xl sm:p-2.5">
     <div className="mb-1.5 flex items-center gap-1.5 sm:mb-2 sm:gap-2"><div className="min-w-0 flex-1"><div className="flex items-center gap-1"><p className="truncate text-xs font-black sm:text-sm">{product.name}</p>{product.isCustomItem && <span className="rounded-full bg-[#F8ECEB] px-1 py-px text-[7px] font-black text-[#96342F] sm:px-1.5 sm:py-0.5 sm:text-[8px]">อื่นๆ</span>}</div><p className="text-[8px] font-bold leading-tight text-[#777] sm:text-[9px]">ต้นทุนรับเข้า · คำนวณแบบกิโลกรัม</p></div><button onClick={onRemove} className="flex h-6 w-6 items-center justify-center rounded-md bg-[#F8ECEB] text-[#96342F] sm:h-7 sm:w-7 sm:rounded-full" aria-label={`ลบ ${product.name}`}><Trash2 size={12} className="sm:h-3.5 sm:w-3.5" /></button></div>
     <div className="grid grid-cols-3 gap-1 sm:gap-1.5">
       <CompactLineInput label="ราคารวม" value={amountDerived && calculated.amount > 0 ? formatInputNumber(calculated.amount, 0) : amountDerived ? "" : line.amount} derived={amountDerived} footer={showAmountBeforeRounding ? `ก่อนปัด ฿${formatInputNumber(amountBeforeRounding, 6)}` : amountDerived ? "คำนวณอัตโนมัติ · ปัดลงแล้ว" : amountIsExpression ? `รวม ${formatInputNumber(calculated.amount, 0)}` : ""} onChange={(value) => onUpdate("amount", value)} normalizeCommittedValue={normalizeReceiptAmountInput} />
-      <CompactLineInput label="ต้นทุน/กก." value={priceDerived && calculated.price > 0 ? formatInputNumber(calculated.price, 2) : priceDerived ? "" : line.price} derived={priceDerived} footer={priceDerived ? "คำนวณอัตโนมัติ" : hasArithmeticOperator(line.price) ? `รวม ${formatInputNumber(calculated.price, 2)}` : ""} onChange={(value) => onUpdate("price", value)} />
+      <CompactLineInput label="ต้นทุน/กก." value={priceDerived && calculated.price > 0 ? formatInputNumber(calculated.price, 4) : priceDerived ? "" : line.price} derived={priceDerived} footer={priceFooter} onChange={(value) => onUpdate("price", value)} />
       <CompactLineInput label="น้ำหนัก (กก.)" value={weightDerived && calculated.weight > 0 ? calculated.weight.toFixed(3) : weightDerived ? "" : limitReceiptWeightInput(line.weight)} derived={weightDerived} footer={weightDerived ? "คำนวณอัตโนมัติ" : hasArithmeticOperator(line.weight) ? `รวม ${calculated.weight.toFixed(3)}` : ""} maximumFractionDigits={3} limitFractionDigitsWhileTyping onChange={(value) => onUpdate("weight", limitReceiptWeightInput(value))} />
     </div>
     <div className="mt-1 flex items-center justify-between rounded-md bg-[#F8ECEB] px-2 py-1 sm:mt-1.5 sm:rounded-lg sm:px-2.5 sm:py-1.5"><span className="text-[9px] font-bold text-[#777] sm:text-[10px]">ยอดรายการ</span><b className="text-xs text-[#96342F] sm:text-sm">฿{formatInputNumber(calculated.amount, 0)} <span className="ml-0.5 text-[8px] text-[#777] sm:ml-1 sm:text-[10px]">{calculated.weight.toFixed(3)} กก.</span></b></div>
@@ -121,63 +131,47 @@ function ReceiveForm({ controller, products, categories, pickerOpen, setPickerOp
   </div>;
 }
 
-function Calendar({ selectedDate, receipts, loading, onChange }) {
-  const summary = receipts.reduce((record, receipt) => { const key = getReceiptDateKey(receipt); const current = record[key] || { count: 0, totalWeight: 0 }; record[key] = { count: current.count + 1, totalWeight: current.totalWeight + Number(receipt.totalWeight || 0) }; return record; }, {});
-  const days = buildCalendarDays(selectedDate, summary);
-  return (
-    <div className="h-fit w-full self-start rounded-xl border bg-white p-2.5 shadow-sm lg:w-[320px]">
-      <div className="mb-2 flex items-center justify-between">
-        <button onClick={() => onChange(shiftMonth(selectedDate, -1))} className="flex h-7 w-7 items-center justify-center rounded-full bg-[#F3F3F3]"><ChevronLeft size={15} /></button>
-        <div className="text-center"><h3 className="text-sm font-black">{formatThaiMonth(selectedDate)}</h3>{loading && <p className="text-[9px] font-bold text-[#2563EB]">กำลังโหลด...</p>}</div>
-        <button onClick={() => onChange(shiftMonth(selectedDate, 1))} className="flex h-7 w-7 items-center justify-center rounded-full bg-[#F3F3F3]"><ChevronRight size={15} /></button>
-      </div>
-      <div className="grid grid-cols-7 gap-1">
-        {["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"].map((day) => <span key={day} className="text-center text-[9px] font-black text-[#777]">{day}</span>)}
-        {days.map((day, index) => day ? <button key={day.key} onClick={() => onChange(day.key)} className={`min-h-9 rounded-lg border p-1 text-left text-[10px] ${day.key === selectedDate ? "border-[#96342F] bg-[#F8ECEB] text-[#742622]" : "border-[#ECECEC]"}`}><b>{day.day}</b>{day.summary && <span className="block text-[8px] font-bold">{day.summary.count} ครั้ง</span>}</button> : <span key={`blank-${index}`} />)}
-      </div>
-    </div>
-  );
-}
-
 function History({ controller, receiptManager }) {
   const month = controller.selectedDate.slice(0, 7);
   const monthReceipts = controller.receipts.filter((receipt) => getReceiptDateKey(receipt).slice(0, 7) === month);
   const dayReceipts = monthReceipts.filter((receipt) => getReceiptDateKey(receipt) === controller.selectedDate);
+  const calendarSummary = monthReceipts.reduce((record, receipt) => { const key = getReceiptDateKey(receipt); const current = record[key] || { count: 0, totalWeight: 0 }; record[key] = { count: current.count + 1, totalWeight: current.totalWeight + Number(receipt.totalWeight || 0) }; return record; }, {});
+  const calendarDays = buildCalendarDays(controller.selectedDate, calendarSummary);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteError, setDeleteError] = useState("");
   const confirmDelete = async () => { if (!deleteTarget) return; setDeleteError(""); try { await controller.remove(deleteTarget.receiptId); setDeleteTarget(null); } catch (error) { setDeleteError(error?.message || "ลบไม่สำเร็จ"); } };
-  return <div className="grid gap-2 sm:gap-3 lg:grid-cols-[320px_1fr]">
-    <Calendar selectedDate={controller.selectedDate} receipts={monthReceipts} loading={controller.loadingMonth === month} onChange={controller.setSelectedDate} />
+  return <div className="grid min-w-0 items-start gap-2 sm:gap-3 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-6">
+    <CalendarPanel selectedDate={controller.selectedDate} calendarDays={calendarDays} loading={controller.loadingMonth === month} countLabel="ครั้ง" onDateChange={controller.setSelectedDate} />
     <section className="min-w-0">
       <div className="mb-1.5 flex min-w-0 items-center justify-between gap-2 sm:mb-2">
         <div className="min-w-0"><p className="text-[9px] font-black uppercase tracking-[0.12em] text-[#777] sm:text-[10px]">ประวัติรับหมู</p><h3 className="truncate text-base font-black sm:text-lg">{formatThaiDate(controller.selectedDate)}</h3></div>
-        <Button variant="outline" onClick={controller.reloadMonth} className="h-7 shrink-0 whitespace-nowrap rounded-md px-2 text-[9px] font-black sm:h-8 sm:rounded-lg sm:px-2.5 sm:text-[10px]"><RefreshCw size={11} className="mr-1 shrink-0 sm:h-[13px] sm:w-[13px]" />โหลดใหม่</Button>
+        <Button variant="outline" onClick={controller.reloadMonth} className="h-7 shrink-0 whitespace-nowrap rounded-xl px-2 text-[9px] font-black sm:h-8 sm:px-2.5 sm:text-[10px]"><RefreshCw size={11} className="mr-1 shrink-0 sm:h-[13px] sm:w-[13px]" />โหลดใหม่</Button>
       </div>
       {controller.historyError && <p className="mb-2 rounded-lg bg-[#F8ECEB] p-2 text-xs font-bold text-[#B94A43]">{controller.historyError}</p>}
       {receiptManager.error && <p className="mb-2 rounded-lg bg-[#F8ECEB] p-2 text-xs font-bold text-[#B94A43]" role="alert">{receiptManager.error}</p>}
       <div className="grid gap-1.5 sm:gap-2 xl:grid-cols-2">
         {dayReceipts.length === 0
-          ? <div className="col-span-full rounded-lg border border-dashed bg-white p-5 text-center text-xs font-bold text-[#777] sm:rounded-xl sm:p-8 sm:text-sm">ไม่มีรายการรับหมูในวันนี้</div>
+          ? <div className="col-span-full rounded-2xl border border-dashed bg-white p-5 text-center text-xs font-bold text-[#777] sm:p-8 sm:text-sm lg:rounded-3xl">ไม่มีรายการรับหมูในวันนี้</div>
           : dayReceipts.map((receipt) => {
             const outputReady = receipt.sheetSyncStatus === "synced";
-            const outputTitle = outputReady ? undefined : "ใช้งานได้หลังบันทึกลง Google Sheets สำเร็จ";
+            const outputTitle = outputReady ? undefined : "ใช้งานได้หลังบันทึกข้อมูลสำเร็จ";
             const pdfBusy = Boolean(receiptManager.busyReceiptId);
-            return <div key={receipt.clientRequestId || receipt.receiptId} className={`rounded-lg border bg-white p-2 shadow-sm sm:rounded-xl sm:p-3 ${receipt.sheetSyncStatus === "failed" ? "border-[#D9AAA6]" : ""}`}>
+            return <div key={receipt.clientRequestId || receipt.receiptId} className={`rounded-2xl border bg-white p-2 shadow-sm sm:p-3 lg:rounded-3xl ${receipt.sheetSyncStatus === "failed" ? "border-[#D9AAA6]" : ""}`}>
               <div className="flex items-start gap-1.5 sm:gap-2"><div className="min-w-0 flex-1"><p className="truncate text-xs font-black sm:text-sm">{receipt.receiptId}</p><p className="truncate text-[9px] font-bold text-[#777] sm:text-[10px]">{receipt.sourceName || "ไม่ระบุแหล่งที่มา"} · {receipt.receiverName}</p></div><b className="text-sm text-[#96342F] sm:text-base">฿{formatInputNumber(receipt.totalCost, 2)}</b></div>
-              <div className="mt-1.5 flex items-center justify-between rounded-md bg-[#F7F7F7] px-2 py-1 sm:mt-2 sm:rounded-lg sm:px-2.5 sm:py-1.5"><span className="text-[9px] font-bold sm:text-[10px]">{receipt.items.length} รายการ</span><span className="text-[9px] font-black sm:text-[10px]">{Number(receipt.totalWeight).toFixed(3)} กก.</span></div>
+              <div className="mt-1.5 flex items-center justify-between rounded-xl bg-[#F7F7F7] px-2 py-1 sm:mt-2 sm:px-2.5 sm:py-1.5"><span className="text-[9px] font-bold sm:text-[10px]">{receipt.items.length} รายการ</span><span className="text-[9px] font-black sm:text-[10px]">{Number(receipt.totalWeight).toFixed(3)} กก.</span></div>
               {receipt.sheetSyncStatus === "pending" && <p className="mt-1.5 text-[9px] font-bold text-[#2563EB] sm:mt-2 sm:text-[10px]">กำลังซิงก์...</p>}
-              {receipt.sheetSyncStatus === "failed" && <div className="mt-1.5 rounded-md bg-[#F8ECEB] p-1.5 text-[9px] font-bold text-[#B94A43] sm:mt-2 sm:rounded-lg sm:p-2 sm:text-[10px]"><p>{receipt.sheetSyncError}</p><button onClick={() => controller.retry(receipt.receiptId)} className="mt-1 underline">ลองบันทึกอีกครั้ง</button></div>}
+              {receipt.sheetSyncStatus === "failed" && <div className="mt-1.5 rounded-xl bg-[#F8ECEB] p-1.5 text-[9px] font-bold text-[#B94A43] sm:mt-2 sm:p-2 sm:text-[10px]"><p>{receipt.sheetSyncError}</p><button onClick={() => controller.retry(receipt.receiptId)} className="mt-1 underline">ลองบันทึกอีกครั้ง</button></div>}
               <div className="mt-1.5 grid grid-cols-4 gap-1 sm:mt-2 sm:gap-1.5" role="group" aria-label={`จัดการใบรับหมู ${receipt.receiptId}`}>
-                <button disabled={!outputReady} title={outputTitle} onClick={() => receiptManager.print(receipt)} className="flex h-8 min-w-0 items-center justify-center gap-1 rounded-md border px-1 text-[8px] font-black disabled:cursor-not-allowed disabled:opacity-35 sm:h-9 sm:rounded-lg sm:text-[9px]" aria-label={`พิมพ์ ${receipt.receiptId}`}><Printer size={12} className="shrink-0 sm:h-3.5 sm:w-3.5" /><span className="truncate">พิมพ์</span></button>
-                <button disabled={!outputReady || pdfBusy} title={outputTitle} onClick={() => receiptManager.exportPdf(receipt)} className="flex h-8 min-w-0 items-center justify-center gap-1 rounded-md border px-1 text-[8px] font-black disabled:cursor-not-allowed disabled:opacity-35 sm:h-9 sm:rounded-lg sm:text-[9px]" aria-label={`ดาวน์โหลด PDF ${receipt.receiptId}`} aria-busy={receiptManager.busyReceiptId === receipt.receiptId}><FileDown size={12} className="shrink-0 sm:h-3.5 sm:w-3.5" /><span className="truncate">PDF</span></button>
-                <button disabled={!outputReady} title={outputTitle} onClick={() => controller.edit(receipt.receiptId)} className="flex h-8 min-w-0 items-center justify-center gap-1 rounded-md border px-1 text-[8px] font-black disabled:cursor-not-allowed disabled:opacity-35 sm:h-9 sm:rounded-lg sm:text-[9px]" aria-label={`แก้ไข ${receipt.receiptId}`}><Pencil size={12} className="shrink-0 sm:h-3.5 sm:w-3.5" /><span className="truncate">แก้</span></button>
-                <button disabled={receipt.sheetSyncStatus === "pending"} onClick={() => setDeleteTarget(receipt)} className="flex h-8 min-w-0 items-center justify-center gap-1 rounded-md bg-[#F8ECEB] px-1 text-[8px] font-black text-[#96342F] disabled:cursor-not-allowed disabled:opacity-35 sm:h-9 sm:rounded-lg sm:text-[9px]" aria-label={`ลบ ${receipt.receiptId}`}><Trash2 size={12} className="shrink-0 sm:h-3.5 sm:w-3.5" /><span className="truncate">ลบ</span></button>
+                <button disabled={!outputReady} title={outputTitle} onClick={() => receiptManager.print(receipt)} className="flex h-8 min-w-0 items-center justify-center gap-1 rounded-xl border px-1 text-[8px] font-black disabled:cursor-not-allowed disabled:opacity-35 sm:h-9 sm:text-[9px]" aria-label={`พิมพ์ ${receipt.receiptId}`}><Printer size={12} className="shrink-0 sm:h-3.5 sm:w-3.5" /><span className="truncate">พิมพ์</span></button>
+                <button disabled={!outputReady || pdfBusy} title={outputTitle} onClick={() => receiptManager.exportPdf(receipt)} className="flex h-8 min-w-0 items-center justify-center gap-1 rounded-xl border px-1 text-[8px] font-black disabled:cursor-not-allowed disabled:opacity-35 sm:h-9 sm:text-[9px]" aria-label={`ดาวน์โหลด PDF ${receipt.receiptId}`} aria-busy={receiptManager.busyReceiptId === receipt.receiptId}><FileDown size={12} className="shrink-0 sm:h-3.5 sm:w-3.5" /><span className="truncate">PDF</span></button>
+                <button disabled={!outputReady} title={outputTitle} onClick={() => controller.edit(receipt.receiptId)} className="flex h-8 min-w-0 items-center justify-center gap-1 rounded-xl border px-1 text-[8px] font-black disabled:cursor-not-allowed disabled:opacity-35 sm:h-9 sm:text-[9px]" aria-label={`แก้ไข ${receipt.receiptId}`}><Pencil size={12} className="shrink-0 sm:h-3.5 sm:w-3.5" /><span className="truncate">แก้</span></button>
+                <button disabled={receipt.sheetSyncStatus === "pending"} onClick={() => setDeleteTarget(receipt)} className="flex h-8 min-w-0 items-center justify-center gap-1 rounded-xl bg-[#F8ECEB] px-1 text-[8px] font-black text-[#96342F] disabled:cursor-not-allowed disabled:opacity-35 sm:h-9 sm:text-[9px]" aria-label={`ลบ ${receipt.receiptId}`}><Trash2 size={12} className="shrink-0 sm:h-3.5 sm:w-3.5" /><span className="truncate">ลบ</span></button>
               </div>
             </div>;
           })}
       </div>
     </section>
-    {deleteTarget && createPortal(<div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/50 p-3"><div className="w-full max-w-sm rounded-2xl bg-white p-4"><h3 className="text-lg font-black">ลบรายการรับหมูถาวร?</h3><p className="mt-1 text-xs text-[#777]">{deleteTarget.receiptId} · {deleteTarget.sourceName || "ไม่ระบุแหล่งที่มา"}</p>{deleteError && <p className="mt-2 rounded-lg bg-[#F8ECEB] p-2 text-xs font-bold text-[#B94A43]">{deleteError}</p>}<div className="mt-4 grid grid-cols-2 gap-2"><Button variant="outline" onClick={() => setDeleteTarget(null)} disabled={controller.busyReceiptId === deleteTarget.receiptId} className="rounded-lg">ยกเลิก</Button><Button onClick={confirmDelete} disabled={controller.busyReceiptId === deleteTarget.receiptId} className="rounded-lg bg-[#96342F] font-black">{controller.busyReceiptId === deleteTarget.receiptId ? "กำลังลบ..." : "ลบถาวร"}</Button></div></div></div>, document.body)}
+    {deleteTarget && createPortal(<div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/50 p-3"><div className="w-full max-w-sm rounded-2xl bg-white p-4"><h3 className="text-lg font-black">ลบรายการรับหมูถาวร?</h3><p className="mt-1 text-xs text-[#777]">{deleteTarget.receiptId} · {deleteTarget.sourceName || "ไม่ระบุแหล่งที่มา"}</p>{deleteError && <p className="mt-2 rounded-xl bg-[#F8ECEB] p-2 text-xs font-bold text-[#B94A43]">{deleteError}</p>}<div className="mt-4 grid grid-cols-2 gap-2"><Button variant="outline" onClick={() => setDeleteTarget(null)} disabled={controller.busyReceiptId === deleteTarget.receiptId} className="rounded-xl">ยกเลิก</Button><Button onClick={confirmDelete} disabled={controller.busyReceiptId === deleteTarget.receiptId} className="rounded-xl bg-[#96342F] font-black">{controller.busyReceiptId === deleteTarget.receiptId ? "กำลังลบ..." : "ลบถาวร"}</Button></div></div></div>, document.body)}
   </div>;
 }
 

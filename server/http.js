@@ -1,100 +1,65 @@
-export function setApiHeaders(res) {
+export function sendJson(res, status, data) {
+  res.statusCode = status;
   res.setHeader("Cache-Control", "no-store, max-age=0");
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("X-Content-Type-Options", "nosniff");
+  res.end(JSON.stringify(data));
 }
 
-export function sendJson(res, statusCode, data) {
-  setApiHeaders(res);
-  return res.status(statusCode).json(data);
+export function apiError(statusCode, code, message) {
+  return Object.assign(new Error(message), { statusCode, code });
 }
 
 export function sendError(res, error) {
-  const statusCode = Number(error?.statusCode) || 500;
-  const exposeMessage = statusCode >= 400 && statusCode < 500;
-  const safeServerMessage = getSafeServerErrorMessage(error?.code);
-  return sendJson(res, statusCode, {
+  return sendJson(res, error?.statusCode || 502, {
     ok: false,
-    code: error?.code || "INTERNAL_ERROR",
-    error: exposeMessage
-      ? String(error?.message || "Request failed.")
-      : safeServerMessage,
+    code: error?.statusCode ? error.code : "UPSTREAM_REQUEST_FAILED",
+    error: error?.statusCode ? error.message : "Backend is unavailable.",
   });
 }
 
-function getSafeServerErrorMessage(code) {
-  const messages = {
-    SERVER_NOT_CONFIGURED: "ระบบยังตั้งค่าการเชื่อมต่อ Google Sheets ไม่ครบ",
-    SCHEMA_MIGRATION_REQUIRED: "โครงสร้าง Google Sheets ยังไม่พร้อม กรุณารัน migration ที่ตรงกับฟีเจอร์ใน Google Apps Script",
-    SCHEMA_MISMATCH: "โครงสร้าง Google Sheets ไม่ตรงกับระบบ กรุณาตรวจ header และ migration",
-    UNKNOWN_ACTION: "Apps Script ยังไม่รองรับคำสั่งนี้ กรุณาตรวจว่า deploy เวอร์ชันล่าสุดแล้ว",
-    UPSTREAM_TIMEOUT: "Google Sheets ตอบช้าเกินกำหนด กรุณาลองใหม่",
-    UPSTREAM_INVALID_RESPONSE: "Google Sheets ตอบกลับไม่สมบูรณ์ กรุณาลองใหม่",
-    UPSTREAM_REQUEST_FAILED: "ไม่สามารถอ่านข้อมูลจาก Google Sheets ได้ กรุณาลองใหม่",
-  };
-  return messages[String(code || "")] || "ระบบขัดข้องชั่วคราว กรุณาลองใหม่";
+export function isDeployed(env) {
+  return env.VERCEL === "1" || env.NODE_ENV === "production";
 }
 
-export function methodNotAllowed(res, allowedMethods) {
-  res.setHeader("Allow", allowedMethods.join(", "));
-  return sendJson(res, 405, {
-    ok: false,
-    code: "METHOD_NOT_ALLOWED",
-    error: "Method not allowed.",
-  });
+function exactOrigin(value) {
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password ||
+        url.pathname !== "/" || url.search || url.hash) return null;
+    return url.origin;
+  } catch { return null; }
 }
 
-export function assertSameOrigin(req) {
-  const origin = String(req.headers.origin || "");
-  if (!origin) return;
-
-  const configuredOrigins = String(process.env.ALLOWED_ORIGINS || "")
-    .split(",")
-    .map((value) => value.trim())
-    .filter(Boolean);
-  const forwardedProto = String(req.headers["x-forwarded-proto"] || "https").split(",")[0].trim();
-  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
-  const requestOrigin = host ? `${forwardedProto}://${host}` : "";
-  const allowed = new Set([requestOrigin, ...configuredOrigins].filter(Boolean));
-
-  if (!allowed.has(origin)) {
-    const error = new Error("Request origin is not allowed.");
-    error.code = "ORIGIN_NOT_ALLOWED";
-    error.statusCode = 403;
-    throw error;
+export function assertSameOrigin(req, { env = process.env, localPort = 5173 } = {}) {
+  // Request Host and forwarding headers are client-controlled; use server configuration only.
+  const allowed = new Set();
+  for (const value of String(env.ALLOWED_ORIGINS || "").split(",").filter((item) => item.trim())) {
+    const origin = exactOrigin(value.trim());
+    if (!origin || (isDeployed(env) && !origin.startsWith("https://"))) {
+      throw apiError(503, "SERVER_NOT_CONFIGURED", "Allowed frontend origins are not configured correctly.");
+    }
+    allowed.add(origin);
   }
-}
-
-export function getRequestIp(req) {
-  const forwarded = String(req.headers["x-forwarded-for"] || "");
-  return forwarded.split(",")[0].trim() || req.socket?.remoteAddress || "unknown";
-}
-
-export function assertBodySize(req, maximumBytes = 200_000) {
-  const contentLength = Number(req.headers["content-length"] || 0);
-  if (Number.isFinite(contentLength) && contentLength > maximumBytes) {
-    const error = new Error("Request body is too large.");
-    error.code = "PAYLOAD_TOO_LARGE";
-    error.statusCode = 413;
-    throw error;
-  }
-}
-
-export function readBody(req) {
-  if (req.body && typeof req.body === "object") return req.body;
-  if (typeof req.body === "string") {
-    try {
-      return JSON.parse(req.body);
-    } catch {
-      throw invalidJsonError();
+  if (env.VERCEL === "1") {
+    for (const name of ["VERCEL_URL", "VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_BRANCH_URL"]) {
+      const origin = env[name] && exactOrigin(`https://${env[name]}`);
+      if (origin) allowed.add(origin);
     }
   }
-  return {};
+  if (!isDeployed(env)) {
+    allowed.add(`http://127.0.0.1:${localPort}`);
+    allowed.add(`http://localhost:${localPort}`);
+  }
+  const origin = req.headers.origin;
+  const fetchSite = String(req.headers["sec-fetch-site"] || "").toLowerCase();
+  if (origin ? !allowed.has(origin) : (fetchSite === "cross-site" || (req.method !== "GET" && req.headers.cookie))) {
+    throw apiError(403, "ORIGIN_NOT_ALLOWED", "Request origin is not allowed.");
+  }
 }
 
-function invalidJsonError() {
-  const error = new Error("Request body must be valid JSON.");
-  error.code = "INVALID_JSON";
-  error.statusCode = 400;
-  return error;
+export function getRequestIp(req, env = process.env) {
+  // Vercel overwrites this header. Never trust generic x-forwarded-for from callers.
+  const platformIp = env.VERCEL === "1" ? req.headers["x-vercel-forwarded-for"] : "";
+  return String(platformIp || req.socket?.remoteAddress || "unknown").split(",")[0].trim();
 }

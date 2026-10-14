@@ -13,17 +13,21 @@ import {
   getNextReceiptId,
   getReceiptMonthKey,
   normalizePorkReceipts,
+  normalizeReceiptForSync,
   receiptItemsAreValid,
   summarizeReceiptItems,
 } from "@/features/receiving/receivingDomain";
 
 function errorMessage(error) {
   if (error?.code === "UNKNOWN_ACTION") {
-    return "Apps Script ยังเป็นเวอร์ชันเก่า กรุณา deploy Code.gs เวอร์ชันล่าสุด แล้วกดลองบันทึกอีกครั้ง";
+    return "ระบบข้อมูลยังไม่รองรับการบันทึกรายการนี้ กรุณาติดต่อผู้ดูแลระบบ";
   }
   if (error?.code === "RECEIPT_CONFLICT") return "ข้อมูลถูกแก้ไขจากอีกเครื่อง กรุณาโหลดเดือนนี้ใหม่";
   if (error?.code === "RECEIPT_NOT_FOUND") return "ไม่พบรายการรับหมูนี้ อาจถูกลบจากอีกเครื่องแล้ว";
-  return error?.message || "เชื่อมต่อ Google Sheets ไม่สำเร็จ";
+  if (error?.code === "INVALID_NUMBER" && /unitCost supports at most four decimal places/i.test(error?.message || "")) {
+    return "ต้นทุน/กก. ต้องไม่เกิน 4 ตำแหน่งทศนิยม กรุณาลองบันทึกอีกครั้ง";
+  }
+  return error?.message || "เชื่อมต่อระบบข้อมูลไม่สำเร็จ";
 }
 
 export default function usePorkReceiving({
@@ -31,7 +35,7 @@ export default function usePorkReceiving({
   historyLoadMonth = "",
   products,
   receiver,
-  sheetsEnabled,
+  backendEnabled,
   onSynced,
   onMutationSynced,
   onError,
@@ -156,7 +160,7 @@ export default function usePorkReceiving({
     const optimistic = {
       ...payload,
       receiptId: localId,
-      sheetSyncStatus: sheetsEnabled ? "pending" : "synced",
+      sheetSyncStatus: backendEnabled ? "pending" : "synced",
       sheetSyncError: "",
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -166,14 +170,17 @@ export default function usePorkReceiving({
     setSelectedDate(receivedDate);
     setTab("history");
     resetForm();
-    if (sheetsEnabled) await syncCreate(optimistic);
+    if (backendEnabled) await syncCreate(optimistic);
   }
 
   async function syncCreate(receipt) {
     if (pendingRequests.current.has(receipt.clientRequestId)) return;
     pendingRequests.current.add(receipt.clientRequestId);
+    const payload = normalizeReceiptForSync(receipt);
+    setReceipts((rows) => rows.map((row) => row.clientRequestId === receipt.clientRequestId
+      ? { ...row, items: payload.items } : row));
     try {
-      const result = await createPorkReceipt(receipt);
+      const result = await createPorkReceipt(payload);
       setReceipts((rows) => rows.map((row) => row.clientRequestId === receipt.clientRequestId ? {
         ...row,
         receiptId: result.receiptId || row.receiptId,
@@ -198,8 +205,11 @@ export default function usePorkReceiving({
   async function syncUpdate(receipt) {
     if (pendingRequests.current.has(receipt.receiptId)) return;
     pendingRequests.current.add(receipt.receiptId);
+    const payload = normalizeReceiptForSync(receipt);
+    setReceipts((rows) => rows.map((row) => row.receiptId === receipt.receiptId
+      ? { ...row, items: payload.items } : row));
     try {
-      const result = await updatePorkReceipt({ ...receipt, expectedUpdatedAt: receipt.updatedAt });
+      const result = await updatePorkReceipt({ ...payload, expectedUpdatedAt: receipt.updatedAt });
       setReceipts((rows) => rows.map((row) => row.receiptId === receipt.receiptId ? {
         ...row,
         updatedAt: result.updatedAt || row.updatedAt,

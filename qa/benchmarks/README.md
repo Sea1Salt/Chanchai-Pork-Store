@@ -1,14 +1,14 @@
 # Orders and receiving benchmark
 
-This benchmark is read-only. Run it only against an authorized Preview deployment connected to an isolated spreadsheet where both fixture verifications pass for prefix `TST-QA-PERF-`.
+This benchmark is read-only. Run it only against an authorized Preview deployment connected to an isolated .NET test database with verified fixtures using prefix `TST-QA-PERF-`.
 
 ## Preconditions
 
-- Seed and verify are run manually in the Apps Script editor; they are not web actions.
+- Create and verify fixtures through the separately authorized .NET backend workflow. This frontend repository does not create database fixtures.
 - The isolated fixture contains exactly 50 Customers, 500 Orders, 2,000 OrderItems, 100 PorkReceipts, and 1,000 PorkReceiptItems across 15 days.
 - Use a newly created browser profile under the operating-system temporary directory. Authenticate it manually without putting a PIN or cookie in a command, file, or report.
 - Sign in as the test **Admin** seller so the read-only `getPorkReceipts` benchmark can run.
-- Do not point the fixture functions at the production fallback spreadsheet.
+- Do not run fixture setup against the production database.
 
 ## Ephemeral Playwright run
 
@@ -25,6 +25,6 @@ node qa/benchmarks/orders-500.bench.spec.mjs
 
 The runner performs one initial load, ten sequential same-origin `getInitialData` reads, ten sequential `getPorkReceipts` reads, five reloads, and timed Dashboard/Orders/Receiving/search/status/category/modal interactions. It prints one sanitized JSON record containing numeric timings/counts and request errors grouped only by method, path, and status.
 
-Copy numeric results into [orders-500.report.md](./orders-500.report.md). Never paste cookies, PINs, spreadsheet IDs, response payloads, customer/order text, or browser profile paths.
+Copy numeric results into [orders-500.report.md](./orders-500.report.md). Never paste cookies, PINs, database credentials, response payloads, customer/order text, or browser profile paths.
 
-The current test scope retains fixture data in the isolated Sheet. Do not run either cleanup function unless the owner explicitly asks to remove test data.
+Fixture retention and cleanup require a recorded test scope. Delete only records created by the authorized test; never clear the database.

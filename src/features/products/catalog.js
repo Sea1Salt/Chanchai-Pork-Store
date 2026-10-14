@@ -1,4 +1,3 @@
-export const RETIRED_PRODUCT_IDS = new Set(["P007"]);
 export const OTHER_PRODUCT_IMAGE_URL = "/product-images/other/seafood.jpg";
 export const HERO_SLIDES = [
   { src: "/login-images/pork-selection.webp", alt: "รวมชิ้นส่วนหมูสดคัดคุณภาพ", position: "center" },
@@ -82,24 +81,6 @@ export function getProductImageUrl(name = "", categoryId = "") {
     || (String(categoryId) === "other" ? OTHER_PRODUCT_IMAGE_URL : "");
 }
 
-const legacyProductIds = {
-  "สามชั้น": "P001",
-  "สันคอ": "P002",
-  "บดหยาบ": "P003",
-  "ซี่โครง": "P004",
-  "สันนอก": "P005",
-  "สะโพกชายสัน": "P006",
-  "อะไหล่": "P007",
-};
-const legacyProductPrices = {
-  "สามชั้น": 180,
-  "สันคอ": 165,
-  "บดหยาบ": 150,
-  "ซี่โครง": 140,
-  "สันนอก": 155,
-  "สะโพกชายสัน": 145,
-};
-
 export function getProductImageKey(name = "", categoryId = "", fallback = "belly") {
   const productName = String(name);
   const category = String(categoryId);
@@ -145,26 +126,3 @@ export function getProductImageKey(name = "", categoryId = "", fallback = "belly
   };
   return categoryFallbacks[category] || fallback || "belly";
 }
-
-export const defaultProducts = (() => {
-  const usedIds = new Set(Object.values(legacyProductIds));
-  let nextNumber = 1;
-  const nextId = () => {
-    while (usedIds.has(`P${String(nextNumber).padStart(3, "0")}`)) nextNumber += 1;
-    const id = `P${String(nextNumber).padStart(3, "0")}`;
-    usedIds.add(id);
-    nextNumber += 1;
-    return id;
-  };
-
-  return priceCategories.flatMap((category) =>
-    category.items.map((name) => ({
-      id: legacyProductIds[name] || nextId(),
-      name,
-      price: legacyProductPrices[name] || 0,
-      imageKey: getProductImageKey(name, category.id, category.imageKey),
-      imageUrl: getProductImageUrl(name, category.id),
-      category: category.id,
-    }))
-  );
-})();

@@ -16,7 +16,7 @@ description: Independently test Pork POS changes and act as a release gate. Use 
 
 1. Run `npm.cmd run verify` unless the scope explicitly justifies a smaller gate.
 2. Use `$pork-pos-ui-verification` for visible changes.
-3. Use `$pork-pos-integration-check` for React-to-Sheets flows.
+3. Use `$pork-pos-integration-check` for React-to-.NET flows.
 4. Test allowed and denied roles, invalid input, duplicate submission, timeout, conflict, and cleanup as relevant.
 5. Use only `TST-QA-` records and delete only records created by the test.
 

@@ -1,13 +1,13 @@
 ---
 name: pork-pos-release-verification
-description: Validate Pork POS preview or production deployments after release. Use for deployment smoke tests, checking the active Apps Script and Vercel versions, browser regressions, authentication, role boundaries, critical CRUD paths, console or network errors, cleanup, and rollback decisions. This skill verifies releases; it does not authorize them.
+description: Validate Pork POS preview or production deployments after release. Use for Vercel and .NET version checks, browser regressions, authentication, role boundaries, critical CRUD, cleanup, and rollback decisions.
 ---
 
 # Pork POS Release Verification
 
 ## Verify deployment identity
 
-1. Record environment, URL, Git commit, Vercel deployment, and Apps Script version.
+1. Record environment, URL, Git commit, Vercel deployment, and .NET version.
 2. Confirm the intended environment variables exist without printing their values.
 3. Run `npm.cmd run smoke:preview -- <url>` or `npm.cmd run smoke:production -- <url>`.
 

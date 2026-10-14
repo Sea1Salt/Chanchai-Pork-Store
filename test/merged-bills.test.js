@@ -47,6 +47,8 @@ test("merged receipt groups only source bill id, date, source total, and grand t
     ],
   });
   assert.equal(receipt.dailyGroups.length, 1);
+  assert.match(receipt.dateLabel, /สิงหาคม 2569/);
+  assert.doesNotMatch(receipt.dateLabel, /T\d{2}:\d{2}/);
   assert.equal(receipt.dailyGroups[0].total, 14400);
   assert.deepEqual(receipt.dailyGroups[0].lines.map((line) => line.sourceOrderId), ["ORD-20260812-001", "ORD-20260812-002"]);
 });

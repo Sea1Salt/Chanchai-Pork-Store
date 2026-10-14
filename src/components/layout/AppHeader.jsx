@@ -16,8 +16,8 @@ export default function AppHeader({ authenticated, page, navItems, sellerName, s
         </nav>
         <div className="hidden items-center gap-2 lg:gap-3 md:flex">
           <div className="rounded-full bg-[#F7F7F7] px-3 py-1.5 text-[10px] font-bold text-[#777] lg:px-4 lg:py-2 lg:text-[11px]">Seller: <span className="text-[#222]">{sellerName}</span></div>
-          {syncStatus.enabled && <div className={`max-w-[180px] truncate rounded-full px-3 py-1.5 text-[10px] font-bold lg:max-w-[240px] lg:px-4 lg:py-2 lg:text-[11px] ${syncStatus.error ? "bg-[#F8ECEB] text-[#B94A43]" : "bg-[#ECFDF5] text-[#16A34A]"}`} title={syncStatus.error || (syncStatus.lastSyncedAt ? `Synced ${syncStatus.lastSyncedAt}` : "Google Sheets connected")}>
-            {syncStatus.loading ? "Sheets: syncing" : syncStatus.error ? `Sheets: ${syncStatus.error}` : syncStatus.lastSyncedAt ? `Sheets: ${syncStatus.lastSyncedAt}` : "Sheets: ready"}
+          {syncStatus.enabled && <div className={`max-w-[180px] truncate rounded-full px-3 py-1.5 text-[10px] font-bold lg:max-w-[240px] lg:px-4 lg:py-2 lg:text-[11px] ${syncStatus.error ? "bg-[#F8ECEB] text-[#B94A43]" : "bg-[#ECFDF5] text-[#16A34A]"}`} title={syncStatus.error || (syncStatus.lastSyncedAt ? `อัปเดตล่าสุด ${syncStatus.lastSyncedAt}` : "เชื่อมต่อระบบข้อมูลแล้ว")}>
+            {syncStatus.loading ? "ข้อมูล: กำลังอัปเดต" : syncStatus.error ? `ข้อมูล: ${syncStatus.error}` : syncStatus.lastSyncedAt ? `ข้อมูล: ${syncStatus.lastSyncedAt}` : "ข้อมูล: พร้อมใช้งาน"}
           </div>}
           <button onClick={onLogout} className="rounded-full border border-[#E5E5E5] px-3 py-1.5 text-[10px] font-black uppercase text-[#555] hover:border-[#96342F] hover:text-[#96342F] lg:px-4 lg:py-2 lg:text-[11px]">Switch</button>
         </div>

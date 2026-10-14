@@ -1,35 +1,35 @@
 import {
   ArrowLeft,
-  ArrowRight,
   CalendarDays,
   FileDown,
   FileText,
+  LayoutGrid,
   Link2,
   LockKeyhole,
   Printer,
   Search,
+  Table2,
   Truck,
   Trash2,
   X,
   XCircle,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import "./OrdersPage.css";
 import { AppShell, InfoBox, PageTitle } from "@/components/pos/common";
+import CalendarPanel from "@/components/pos/CalendarPanel";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   calculateOrderLine,
   calculateSalesOrderLine,
-  formatDateKey,
   formatInputNumber,
   formatThaiDate,
-  formatThaiMonth,
   getBillTotals,
   getOrderLineDrivers,
   getOrderTimeLabel,
   hasArithmeticOperator,
-  shiftMonth,
 } from "@/domain/pos";
 import {
   ORDER_CATEGORY_FILTER_ALL,
@@ -40,6 +40,8 @@ import {
 } from "@/features/orders/orderCategory";
 import NumericExpressionInput from "@/features/sales/components/NumericExpressionInput";
 import OrderPaymentDialog from "@/features/orders/OrderPaymentDialog";
+import OrdersTable from "@/features/orders/OrdersTable";
+import { buildHardDeleteImpact } from "@/features/orders/hardDeleteOrder";
 import { getOrderPaymentSummary } from "@/features/payments/orderPayments";
 
 const FILTERS = [
@@ -52,8 +54,6 @@ const FILTERS = [
   ["delivered", "ส่งแล้ว"],
   ["cancelled", "ยกเลิก"],
 ];
-const WEEK_DAYS = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
-
 function MergedBillIndicator({ mergedBill, canManageMergedBills }) {
   if (!mergedBill) return null;
 
@@ -165,102 +165,70 @@ function OrderFilters({ list }) {
   );
 }
 
-function CalendarPanel({ selectedDate, calendarDays, onDateChange }) {
-  return (
-    <Card className="w-full self-start rounded-xl border bg-white shadow-sm lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:w-[380px] lg:overflow-y-auto lg:rounded-3xl lg:overscroll-contain xl:w-[390px]">
-      <CardContent className="p-2 lg:p-5">
-        <div className="mb-1 flex items-center justify-between gap-1.5 lg:mb-4 lg:gap-3">
-          <button onClick={() => onDateChange(shiftMonth(selectedDate, -1))} className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F7F7F7] text-[#555] hover:bg-[#F8ECEB] hover:text-[#96342F] lg:h-10 lg:w-10" aria-label="เดือนก่อนหน้า">
-            <ArrowLeft size={13} />
-          </button>
-          <div className="text-center">
-            <p className="text-[8px] font-black uppercase tracking-[0.12em] text-[#96342F] lg:text-xs lg:tracking-[0.18em]">Calendar</p>
-            <h3 className="text-sm font-black lg:text-2xl">{formatThaiMonth(selectedDate)}</h3>
-          </div>
-          <button onClick={() => onDateChange(shiftMonth(selectedDate, 1))} className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F7F7F7] text-[#555] hover:bg-[#F8ECEB] hover:text-[#96342F] lg:h-10 lg:w-10" aria-label="เดือนถัดไป">
-            <ArrowRight size={13} />
-          </button>
-        </div>
-        <Button onClick={() => onDateChange(formatDateKey(new Date()))} variant="outline" className="mb-1 h-7 w-full rounded-md border-[#96342F] text-[10px] font-black text-[#96342F] hover:bg-[#F8ECEB] lg:mb-4 lg:h-11 lg:rounded-2xl lg:text-sm">
-          <CalendarDays size={12} className="mr-1 lg:mr-2 lg:h-[17px] lg:w-[17px]" />วันนี้
-        </Button>
-        <div className="grid grid-cols-7 gap-0.5 text-center text-[8px] font-black text-[#777] lg:gap-2 lg:text-xs">
-          {WEEK_DAYS.map((day) => <div key={day} className="py-px lg:py-2">{day}</div>)}
-        </div>
-        <div className="grid grid-cols-7 gap-0.5 lg:gap-2">
-          {calendarDays.map((day, index) => day ? (
-            <button key={day.key} onClick={() => onDateChange(day.key)} className={`relative min-h-8 rounded-md border px-1 py-0.5 text-left transition lg:min-h-[58px] lg:rounded-2xl lg:p-2 ${day.key === selectedDate ? "border-[#96342F] bg-[#F8ECEB] text-[#742622]" : day.summary ? "border-[#D9AAA6] bg-white text-[#222] hover:bg-[#FCF8F7]" : "border-[#ECECEC] bg-white text-[#999] hover:bg-[#F7F7F7]"}`}>
-              <span className="text-[9px] font-black lg:text-sm">{day.day}</span>
-              {day.isToday && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#2563EB] lg:right-2 lg:top-2 lg:h-2 lg:w-2" />}
-              {day.summary && <span className="block rounded-full bg-[#96342F] px-0.5 text-center text-[7px] font-black leading-3 text-white lg:mt-2 lg:px-2 lg:py-0.5 lg:text-[10px]">{day.summary.count > 9 ? "9+" : day.summary.count} บิล</span>}
-            </button>
-          ) : <div key={`blank-${index}`} />)}
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function OrderCard({ order, mergedBill, canManageMergedBills, synced, renderStatusBadge, renderSyncBadge, onRetry, onRequestPayment, onDelivered, onOpen, onPrint, onExport, onRequestDelete, receiptBusy }) {
+export function OrderCard({ order, mergedBill, mergedBills, canManageMergedBills, canHardDeleteOrders, synced, renderStatusBadge, renderSyncBadge, onRetry, onRequestPayment, onDelivered, onOpen, onPrint, onExport, onRequestDelete, receiptBusy }) {
   const customerName = order.customerName || "ลูกค้าทั่วไป";
   const sellerName = order.seller || "-";
   const mergedBillIsPaid = mergedBill?.paymentStatus === "paid";
   const mergedBillEditLocked = Boolean(mergedBill) && (mergedBillIsPaid || !canManageMergedBills);
-  const deleteLocked = order.sheetSyncStatus === "pending" || Boolean(mergedBill);
+  const linkedMergedBills = buildHardDeleteImpact(order.orderId, mergedBills).expectedMergedBills;
+  const deleteLocked = order.sheetSyncStatus === "pending" || (linkedMergedBills.length > 0 && !canHardDeleteOrders);
   const payment = getOrderPaymentSummary(order);
   const timeLabel = getOrderTimeLabel(order);
 
   return (
-    <Card className={`rounded-xl border bg-white shadow-sm lg:rounded-3xl ${order.sheetSyncStatus === "failed" ? "border-[#D9AAA6]" : ""}`}>
-      <CardContent className="p-2 lg:p-5">
-        <div className="mb-1.5 flex min-w-0 items-start justify-between gap-1.5 lg:mb-4 lg:gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center gap-1 lg:gap-2"><h3 title={`${customerName} · ${sellerName}`} className="min-w-0 truncate text-xs font-black lg:text-xl">{customerName} · {sellerName}</h3><span className="shrink-0">{renderSyncBadge(order)}</span><MergedBillIndicator mergedBill={mergedBill} canManageMergedBills={canManageMergedBills} /></div>
-            <p title={timeLabel ? `${order.orderId} · ${timeLabel}` : order.orderId} className="mt-px truncate text-[9px] leading-tight text-[#777] lg:mt-1 lg:text-sm">{order.orderId}{timeLabel ? ` · ${timeLabel}` : ""}</p>
-          </div>
-          <div className="flex shrink-0 items-start gap-1.5 lg:gap-2">
-            <div className="text-right"><p className="text-sm font-black leading-tight text-[#96342F] lg:text-2xl">฿{order.total.toLocaleString()}</p>{renderStatusBadge(order.orderStatus, true)}</div>
+    <Card className={`order-track-card shadow-sm ${order.sheetSyncStatus === "failed" ? "border-[#D9AAA6]" : ""}`}>
+      <CardContent className="order-track-card__layout">
+        <div className="order-track-card__header">
+          <div className="flex min-w-0 items-center gap-1"><h3 title={`${customerName} · ${sellerName}`} className="min-w-0 truncate text-sm font-black lg:text-base">{customerName} · {sellerName}</h3><span className="shrink-0">{renderSyncBadge(order)}</span><MergedBillIndicator mergedBill={mergedBill} canManageMergedBills={canManageMergedBills} /></div>
             <button
               type="button"
               onClick={() => onRequestDelete(order)}
               disabled={deleteLocked}
               aria-label={`ลบบิล ${order.orderId}`}
-              title={mergedBill ? "ยกเลิกการรวมก่อนลบบิลต้นทาง" : order.sheetSyncStatus === "pending" ? "รอให้บิลซิงก์เสร็จก่อนลบ" : `ลบบิล ${order.orderId}`}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#F8ECEB] text-[#B94A43] transition hover:bg-[#F3DAD8] disabled:cursor-not-allowed disabled:opacity-40 lg:h-9 lg:w-9 lg:rounded-xl"
+              title={order.sheetSyncStatus === "pending" ? "รอให้บิลซิงก์เสร็จก่อนลบ" : linkedMergedBills.length > 0 && !canHardDeleteOrders ? "บิลนี้มีประวัติบิลรวม ต้องใช้สิทธิ์ Admin เพื่อลบถาวร" : `ลบบิล ${order.orderId}`}
+              className="order-track-card__delete bg-[#F8ECEB] text-[#B94A43] transition hover:bg-[#F3DAD8] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Trash2 size={15} />
             </button>
+          <div className="order-track-card__document">
+            <p title={timeLabel ? `${order.orderId} · ${timeLabel}` : order.orderId} className="min-w-0 truncate text-[10px] text-[#777]">{order.orderId}{timeLabel ? ` · ${timeLabel}` : ""}</p>
+            <p className="order-track-card__total">฿{order.total.toLocaleString()}</p>
           </div>
         </div>
-        <div className="mb-1.5 flex flex-wrap gap-1 lg:mb-4 lg:gap-2">{renderStatusBadge(order.paymentStatus, true)}{renderStatusBadge(order.deliveryStatus, true)}</div>
-        {order.sheetSyncStatus === "pending" && <p className="mb-2 rounded-lg bg-[#EFF6FF] px-2 py-1.5 text-[10px] font-bold text-[#2563EB] lg:mb-3 lg:rounded-xl lg:px-3 lg:py-2 lg:text-xs">กำลังบันทึกบิลลง Google Sheets...</p>}
-        {order.sheetSyncStatus === "failed" && <div className="mb-2 rounded-lg bg-[#F8ECEB] px-2 py-1.5 text-[10px] font-bold text-[#B94A43] lg:mb-3 lg:rounded-xl lg:px-3 lg:py-2 lg:text-xs"><p>บันทึกลง Google Sheets ไม่สำเร็จ: {order.sheetSyncError || "ไม่ทราบสาเหตุ"}</p><Button onClick={() => onRetry(order.orderId)} className="mt-2 h-7 rounded-lg bg-[#96342F] px-2 text-[10px] font-black hover:bg-[#742622] lg:h-9 lg:rounded-xl lg:px-3 lg:text-xs">ลองบันทึกอีกครั้ง</Button></div>}
-        {(order.paymentStatus === "unpaid" || order.deliveryStatus === "pending") && <div className="mb-2 flex flex-wrap gap-1.5 sm:gap-2">
-          {order.paymentStatus === "unpaid" && <Button onClick={() => onRequestPayment(order)} disabled={!synced || Boolean(mergedBill) || payment.outstandingAmount <= 0} title={mergedBill ? "สถานะชำระเงินควบคุมจากบิลรวม" : "รับชำระเงินเพิ่ม"} className="h-7 rounded-lg bg-[#B94A43] px-2 text-[10px] font-bold hover:bg-[#96342F] disabled:opacity-45 lg:h-10 lg:rounded-xl lg:px-3 lg:text-sm"><XCircle size={12} className="mr-1 lg:mr-1.5" />รับชำระ · ฿{payment.outstandingAmount.toLocaleString()}</Button>}
-          {order.deliveryStatus === "pending" && <Button onClick={() => onDelivered(order.orderId)} disabled={!synced || mergedBillEditLocked} title={mergedBillEditLocked ? "บิลนี้ยังไม่อนุญาตให้แก้ไข" : "แตะเพื่อเปลี่ยนเป็นส่งแล้ว"} className="h-7 rounded-lg bg-[#F59E0B] px-2 text-[10px] font-bold hover:bg-[#D97706] disabled:opacity-45 lg:h-10 lg:rounded-xl lg:px-3 lg:text-sm"><Truck size={12} className="mr-1 lg:mr-1.5" />รอจัดส่ง</Button>}
-        </div>}
-        <div className="grid grid-cols-3 gap-1 sm:gap-2">
-          <Button onClick={() => onOpen(order.orderId)} variant="outline" className="h-6 gap-1 whitespace-nowrap rounded-md px-1 text-[8px] font-black lg:h-10 lg:gap-2 lg:rounded-xl lg:px-3 lg:text-sm"><FileText size={11} />ดูบิล</Button>
-          <Button onClick={() => onPrint(order)} variant="outline" className="h-6 gap-1 whitespace-nowrap rounded-md px-1 text-[8px] font-black lg:h-10 lg:gap-2 lg:rounded-xl lg:px-3 lg:text-sm"><Printer size={11} />พิมพ์</Button>
-          <Button onClick={() => onExport(order)} disabled={receiptBusy} variant="outline" className="h-6 gap-1 whitespace-nowrap rounded-md px-1 text-[8px] font-black disabled:opacity-50 lg:h-10 lg:gap-2 lg:rounded-xl lg:px-3 lg:text-sm"><FileDown aria-hidden="true" size={11} className="shrink-0" />ดาวน์โหลด</Button>
+        <div className="order-track-card__badges">{renderStatusBadge(order.paymentStatus, true)}{renderStatusBadge(order.deliveryStatus, true)}<span className="ml-auto">{renderStatusBadge(order.orderStatus, true)}</span></div>
+        <div className="order-track-card__actions">
+          {order.sheetSyncStatus === "pending" ? <p role="status" className="order-track-card__sync-message text-[#2563EB]">กำลังบันทึกบิล...</p>
+            : order.sheetSyncStatus === "failed" ? <><p role="alert" tabIndex={0} aria-label="รายละเอียดการบันทึกบิลไม่สำเร็จ" className="order-track-card__error">บันทึกบิลไม่สำเร็จ: {order.sheetSyncError || "ไม่ทราบสาเหตุ"}</p><Button onClick={() => onRetry(order.orderId)} className="order-track-card__retry" aria-label={`ลองบันทึกบิล ${order.orderId} อีกครั้ง`}>ลองใหม่</Button></>
+            : <>{order.paymentStatus === "unpaid" && <Button onClick={() => onRequestPayment(order)} disabled={!synced || Boolean(mergedBill) || payment.outstandingAmount <= 0} title={mergedBill ? "สถานะชำระเงินควบคุมจากบิลรวม" : `รับชำระ ฿${payment.outstandingAmount.toLocaleString()}`} className="order-track-card__payment bg-[#B94A43] hover:bg-[#96342F] disabled:opacity-45"><XCircle size={13} /><span className="min-w-0 truncate">รับชำระ ฿{payment.outstandingAmount.toLocaleString()}</span></Button>}{order.deliveryStatus === "pending" && <Button onClick={() => onDelivered(order.orderId)} disabled={!synced || mergedBillEditLocked} title={mergedBillEditLocked ? "บิลนี้ยังไม่อนุญาตให้แก้ไข" : "แตะเพื่อเปลี่ยนเป็นส่งแล้ว"} className="order-track-card__delivery bg-[#F59E0B] hover:bg-[#D97706] disabled:opacity-45"><Truck size={13} />รอจัดส่ง</Button>}</>}
+        </div>
+        <div className="order-track-card__footer">
+          <Button onClick={() => onOpen(order.orderId)} variant="outline"><FileText size={13} />ดูบิล</Button>
+          <Button onClick={() => onPrint(order)} variant="outline"><Printer size={13} />พิมพ์</Button>
+          <Button onClick={() => onExport(order)} disabled={receiptBusy} variant="outline"><FileDown aria-hidden="true" size={13} />ดาวน์โหลด</Button>
         </div>
       </CardContent>
     </Card>
   );
 }
 
-function DeleteOrderDialog({ order, deleting, error, onCancel, onConfirm }) {
+function DeleteOrderDialog({ order, canHardDeleteOrders, deleting, error, onCancel, onConfirm }) {
   if (!order) return null;
+  const linkedMergedBillIds = order.deleteImpact?.expectedMergedBills.map((bill) => bill.mergedBillId) || [];
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 px-4 py-6" role="presentation">
-      <div role="dialog" aria-modal="true" aria-labelledby="delete-order-title" className="w-full max-w-md rounded-2xl border bg-white p-5 shadow-2xl lg:rounded-3xl lg:p-6">
+      <div role="dialog" aria-modal="true" aria-labelledby="delete-order-title" className="max-h-[calc(100vh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border bg-white p-5 shadow-2xl lg:rounded-3xl lg:p-6">
         <div className="flex items-start gap-3">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F8ECEB] text-[#B94A43]"><Trash2 size={19} /></div>
           <div>
             <h3 id="delete-order-title" className="text-lg font-black lg:text-xl">ลบบิลถาวร?</h3>
-            <p className="mt-1 text-sm text-[#777]">ข้อมูลบิลและรายการสินค้าจะถูกลบจาก Google Sheets และไม่สามารถกู้คืนได้</p>
+            <p className="mt-1 text-sm text-[#777]">{canHardDeleteOrders ? "ข้อมูลบิล รายการสินค้า และประวัติการชำระเงินจะถูกลบถาวรและไม่สามารถกู้คืนได้" : "ข้อมูลบิลและรายการสินค้าจะถูกลบถาวรและไม่สามารถกู้คืนได้"}</p>
           </div>
         </div>
+        {linkedMergedBillIds.length > 0 && <div className="mt-3 rounded-xl border border-[#D9AAA6] bg-[#F8ECEB] p-3 text-sm text-[#96342F]" role="alert">
+          <p className="font-black">การลบนี้จะลบบิลรวมทั้งฉบับและประวัติการชำระเงินของบิลรวมถาวรด้วย</p>
+          <p className="mt-1 break-words">บิลรวมที่ถูกลบ: {linkedMergedBillIds.join(", ")}</p>
+          <p className="mt-1">บิลต้นทางอื่นยังอยู่ แต่ยอดชำระจากบิลรวมจะถูกย้อนกลับ</p>
+        </div>}
         <div className="mt-4 rounded-xl bg-[#F7F7F7] p-3 text-sm lg:rounded-2xl lg:p-4">
           <p className="font-black">{order.orderId}</p>
           <p className="mt-1 text-[#666]">{order.customerName || "ลูกค้าทั่วไป"} · ฿{Number(order.total || 0).toLocaleString()}</p>
@@ -408,10 +376,10 @@ function OrderDetailModal({ order, mergedBill, canManageMergedBills, synced, upd
             </div>
             <aside className="self-start rounded-xl bg-[#F7F7F7] p-3 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto lg:overscroll-contain lg:rounded-2xl">
               <h4 className="text-sm font-black sm:text-lg">สรุปบิลเดิม</h4><div className="mt-2 grid grid-cols-2 gap-2 sm:mt-3 sm:block sm:space-y-2"><InfoBox label="ลูกค้า" value={order.customerName} compact /><InfoBox label="ที่อยู่จัดส่ง" value={order.deliveryAddress || "-"} compact /><div className="rounded-lg bg-white p-2 sm:rounded-xl sm:p-3"><p className="text-[9px] text-[#777] sm:text-xs">ยอดรวมเดิม</p><p className="text-lg font-black text-[#96342F] sm:text-2xl">฿{order.total.toLocaleString()}</p></div><div className="rounded-lg bg-white p-2 sm:rounded-xl sm:p-3"><p className="text-[9px] text-[#777] sm:text-xs">ยอดรวมจากรายการปัจจุบัน</p><p className="text-base font-black sm:text-xl">฿{total.toLocaleString()}</p><p className="mt-1 text-[10px] font-bold text-[#777]">รวมจากราคารายการที่ปัดแล้ว</p></div><div className="col-span-2 flex flex-wrap gap-1.5 sm:gap-2">{renderStatusBadge(order.paymentStatus, true)}{renderStatusBadge(order.deliveryStatus, true)}</div></div>
-              {!synced && <p className="mt-3 rounded-xl bg-[#EFF6FF] px-3 py-2 text-xs font-bold text-[#2563EB]">บิลนี้ยังไม่ซิงก์สำเร็จ แก้ไขได้หลังบันทึกลง Google Sheets แล้ว</p>}
+              {!synced && <p className="mt-3 rounded-xl bg-[#EFF6FF] px-3 py-2 text-xs font-bold text-[#2563EB]">บิลนี้ยังบันทึกไม่สำเร็จ แก้ไขได้หลังบันทึกแล้ว</p>}
               <div className="mt-3 grid gap-2">
-                {order.sheetSyncStatus === "failed" && <Button onClick={() => onRetry(order.orderId)} className="h-9 rounded-lg bg-[#96342F] text-xs font-black hover:bg-[#742622] lg:h-10 lg:rounded-xl lg:text-sm">ลองบันทึกลงชีทอีกครั้ง</Button>}
-                <Button onClick={submitUpdate} disabled={updating || !synced || editLocked} className="h-9 rounded-lg bg-[#96342F] text-xs font-black hover:bg-[#742622] disabled:opacity-60 lg:h-10 lg:rounded-xl lg:text-sm">{editLocked ? "ไม่สามารถแก้ไขได้" : updating ? "กำลังบันทึกลงชีท..." : "บันทึกแก้ไขบิล"}</Button>
+                {order.sheetSyncStatus === "failed" && <Button onClick={() => onRetry(order.orderId)} className="h-9 rounded-lg bg-[#96342F] text-xs font-black hover:bg-[#742622] lg:h-10 lg:rounded-xl lg:text-sm">ลองบันทึกอีกครั้ง</Button>}
+                <Button onClick={submitUpdate} disabled={updating || !synced || editLocked} className="h-9 rounded-lg bg-[#96342F] text-xs font-black hover:bg-[#742622] disabled:opacity-60 lg:h-10 lg:rounded-xl lg:text-sm">{editLocked ? "ไม่สามารถแก้ไขได้" : updating ? "กำลังบันทึก..." : "บันทึกแก้ไขบิล"}</Button>
                 {syncError && <p className="rounded-xl border border-[#D9AAA6] bg-[#F8ECEB] px-3 py-2 text-sm font-bold text-[#B94A43]">บันทึกไม่สำเร็จ: {syncError}</p>}
                 <div className="grid grid-cols-2 gap-2"><Button onClick={() => onPrint(order)} variant="outline" className="h-9 rounded-lg px-2 text-xs font-black lg:h-10 lg:rounded-xl lg:text-sm"><Printer size={16} className="mr-1.5" />พิมพ์</Button><Button onClick={() => onExport(order)} disabled={receiptBusy} variant="outline" className="h-9 rounded-lg px-2 text-xs font-black disabled:opacity-50 lg:h-10 lg:rounded-xl lg:text-sm"><FileDown aria-hidden="true" size={16} className="mr-1.5 shrink-0" />ดาวน์โหลด</Button></div>
                 {receiptError && <p className="rounded-xl border border-[#D9AAA6] bg-[#F8ECEB] px-3 py-2 text-xs font-bold text-[#B94A43]">PDF: {receiptError}</p>}
@@ -426,9 +394,11 @@ function OrderDetailModal({ order, mergedBill, canManageMergedBills, synced, upd
 }
 
 export default function OrdersPage({ appShellProps, calendar, list, receipt, actions, renderStatusBadge, renderSyncBadge, isOrderSynced }) {
+  const [viewMode, setViewMode] = useState("table");
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [deleteNotice, setDeleteNotice] = useState(null);
   const [paymentTarget, setPaymentTarget] = useState(null);
   const viewingOrder = list.selectedViewOrderId ? list.orders.find((order) => order.orderId === list.selectedViewOrderId) : null;
   const currentPaymentTarget = paymentTarget
@@ -440,9 +410,12 @@ export default function OrdersPage({ appShellProps, calendar, list, receipt, act
     }
   }, [currentPaymentTarget, paymentTarget]);
   function requestDelete(order) {
-    if (order.sheetSyncStatus === "pending") return;
-    setDeleteTarget(order);
+    if (deleting || order.sheetSyncStatus === "pending") return;
+    const deleteImpact = buildHardDeleteImpact(order.orderId, list.mergedBills);
+    if (deleteImpact.expectedMergedBills.length > 0 && !list.canHardDeleteOrders) return;
+    setDeleteTarget({ ...order, deleteImpact });
     setDeleteError("");
+    setDeleteNotice(null);
   }
   function cancelDelete() {
     if (deleting) return;
@@ -454,13 +427,19 @@ export default function OrdersPage({ appShellProps, calendar, list, receipt, act
     setDeleting(true);
     setDeleteError("");
     try {
-      await actions.deleteOrder(deleteTarget.orderId);
+      await actions.deleteOrder(deleteTarget.orderId, deleteTarget);
       setDeleteTarget(null);
+      setDeleteNotice({ kind: "success", message: `ลบบิล ${deleteTarget.orderId} ถาวรแล้ว` });
     } catch (error) {
-      if (error?.code === "ORDER_CONFLICT") {
+      if (error?.code === "DELETE_IMPACT_CHANGED") {
+        setDeleteTarget(null);
+        setDeleteNotice({ kind: "error", message: "ข้อมูลบิลหรือบิลรวมเปลี่ยนไป ระบบพยายามโหลดข้อมูลล่าสุดแล้ว กรุณาตรวจสอบผลกระทบก่อนลบอีกครั้ง" });
+      } else if (error?.code === "ORDER_CONFLICT") {
         setDeleteError("บิลนี้ถูกแก้ไขจากอุปกรณ์อื่น กรุณารีเฟรชข้อมูลก่อนลบอีกครั้ง");
+      } else if (error?.code === "FORBIDDEN") {
+        setDeleteError("บัญชีนี้ไม่มีสิทธิ์ลบบิลดังกล่าว");
       } else if (error?.code === "UNKNOWN_ACTION") {
-        setDeleteError("Google Apps Script ยังเป็นเวอร์ชันเก่า กรุณา Deploy Code.gs เวอร์ชันล่าสุดก่อนลบบิล");
+        setDeleteError("ระบบข้อมูลยังไม่รองรับการลบบิล กรุณาติดต่อผู้ดูแลระบบ");
       } else {
         setDeleteError(error?.message || "ลบบิลไม่สำเร็จ กรุณาลองใหม่");
       }
@@ -473,16 +452,28 @@ export default function OrdersPage({ appShellProps, calendar, list, receipt, act
       <div className="mb-2 flex flex-col gap-2 lg:mb-6 lg:gap-4 md:flex-row md:items-center md:justify-between"><PageTitle title="รายการติดตามบิล" subtitle={`ดูรายการของ ${formatThaiDate(calendar.selectedDate)}`} compact dense /><Button onClick={actions.goToFreshSale} variant="outline" className="h-8 rounded-lg border-[#96342F] px-2.5 text-[11px] font-black text-[#96342F] hover:bg-[#F8ECEB] lg:h-12 lg:rounded-2xl lg:px-5 lg:text-sm"><ArrowLeft size={14} className="mr-1.5" />กลับไปเลือกรายการ</Button></div>
       {receipt.surface}
       {receipt.error && <p className="mb-3 rounded-xl border border-[#D9AAA6] bg-[#F8ECEB] px-3 py-2 text-xs font-bold text-[#B94A43] lg:rounded-2xl lg:px-4 lg:py-3 lg:text-sm">PDF: {receipt.error}</p>}
-      <div className="grid min-w-0 items-start gap-2 lg:grid-cols-[380px_minmax(0,1fr)] lg:gap-6 xl:grid-cols-[390px_minmax(0,1fr)]">
+      {deleteNotice && <p role={deleteNotice.kind === "error" ? "alert" : "status"} className={`mb-3 rounded-xl border px-3 py-2 text-sm font-bold ${deleteNotice.kind === "error" ? "border-[#D9AAA6] bg-[#F8ECEB] text-[#B94A43]" : "border-[#BBE2C8] bg-[#ECFDF5] text-[#16803C]"}`}>{deleteNotice.message}</p>}
+      <div className={`orders-tracking-layout orders-tracking-layout--${viewMode}`}>
         <CalendarPanel selectedDate={calendar.selectedDate} calendarDays={calendar.days} onDateChange={calendar.onDateChange} />
-        <div className="min-w-0 space-y-2 lg:space-y-5">
+        <div className="orders-tracking-layout__controls min-w-0 space-y-2 lg:space-y-5">
           <div className="grid grid-cols-4 gap-1.5 lg:gap-3"><InfoBox label="จำนวนบิล" value={`${calendar.summary.count} บิล`} compact /><InfoBox label="ยอดรวม" value={`฿${calendar.summary.total.toLocaleString()}`} compact /><InfoBox label="ยังไม่จ่าย" value={`${calendar.summary.unpaid} บิล`} compact /><InfoBox label="รอจัดส่ง" value={`${calendar.summary.pending} บิล`} compact /></div>
           <OrderFilters list={list} />
-          {list.filteredOrders.length === 0 ? <Card className="rounded-xl border border-dashed bg-white shadow-sm lg:rounded-3xl"><CardContent className="p-5 text-center lg:p-10"><CalendarDays className="mx-auto mb-2 h-5 w-5 text-[#96342F] lg:h-[34px] lg:w-[34px]" /><h3 className="text-sm font-black lg:text-xl">ไม่มีบิลในวันที่เลือก</h3><p className="mt-1 text-[11px] text-[#777] lg:text-sm">ลองเลือกวันอื่น หรือปรับตัวกรองและคำค้นหา</p></CardContent></Card> : <div className="grid gap-2 lg:grid-cols-2 lg:gap-4">{list.filteredOrders.map((order) => <OrderCard key={order.syncClientId || order.orderId} order={order} mergedBill={list.activeMergedBillsByOrderId.get(String(order.orderId))} canManageMergedBills={list.canManageMergedBills} synced={isOrderSynced(order)} renderStatusBadge={renderStatusBadge} renderSyncBadge={renderSyncBadge} onRetry={actions.retrySync} onRequestPayment={setPaymentTarget} onDelivered={actions.markDelivered} onOpen={actions.openOrder} onPrint={receipt.print} onExport={receipt.exportPdf} onRequestDelete={requestDelete} receiptBusy={receipt.busy} />)}</div>}
+        </div>
+        <div className="orders-tracking-layout__results min-w-0 space-y-3">
+          <div className="orders-results-toolbar">
+            <div><h3 className="text-sm font-black">รายการบิล</h3><p className="text-[11px] text-[#777]" aria-live="polite">พบ {list.filteredOrders.length.toLocaleString()} บิล</p></div>
+            <div className="orders-view-switch" role="group" aria-label="รูปแบบแสดงรายการบิล">
+              <button type="button" aria-pressed={viewMode === "table"} onClick={() => setViewMode("table")}><Table2 size={15} aria-hidden="true" />ตาราง</button>
+              <button type="button" aria-pressed={viewMode === "cards"} onClick={() => setViewMode("cards")}><LayoutGrid size={15} aria-hidden="true" />การ์ด</button>
+            </div>
+          </div>
+          {list.filteredOrders.length === 0 ? <Card className="rounded-xl border border-dashed bg-white shadow-sm lg:rounded-3xl"><CardContent className="p-5 text-center lg:p-10"><CalendarDays className="mx-auto mb-2 h-5 w-5 text-[#96342F] lg:h-[34px] lg:w-[34px]" /><h3 className="text-sm font-black lg:text-xl">ไม่มีบิลในวันที่เลือก</h3><p className="mt-1 text-[11px] text-[#777] lg:text-sm">ลองเลือกวันอื่น หรือปรับตัวกรองและคำค้นหา</p></CardContent></Card> : viewMode === "table" ? (
+            <OrdersTable orders={list.filteredOrders} activeMergedBillsByOrderId={list.activeMergedBillsByOrderId} mergedBills={list.mergedBills} canManageMergedBills={list.canManageMergedBills} canHardDeleteOrders={list.canHardDeleteOrders} isOrderSynced={isOrderSynced} renderStatusBadge={renderStatusBadge} renderSyncBadge={renderSyncBadge} onRetry={actions.retrySync} onRequestPayment={setPaymentTarget} onDelivered={actions.markDelivered} onOpen={actions.openOrder} onPrint={receipt.print} onExport={receipt.exportPdf} onRequestDelete={requestDelete} receiptBusy={receipt.busy} />
+          ) : <div className="grid gap-2 lg:grid-cols-2 lg:gap-4">{list.filteredOrders.map((order) => <OrderCard key={order.syncClientId || order.orderId} order={order} mergedBill={list.activeMergedBillsByOrderId.get(String(order.orderId))} mergedBills={list.mergedBills} canManageMergedBills={list.canManageMergedBills} canHardDeleteOrders={list.canHardDeleteOrders} synced={isOrderSynced(order)} renderStatusBadge={renderStatusBadge} renderSyncBadge={renderSyncBadge} onRetry={actions.retrySync} onRequestPayment={setPaymentTarget} onDelivered={actions.markDelivered} onOpen={actions.openOrder} onPrint={receipt.print} onExport={receipt.exportPdf} onRequestDelete={requestDelete} receiptBusy={receipt.busy} />)}</div>}
         </div>
       </div>
       {viewingOrder && <OrderDetailModal order={viewingOrder} mergedBill={list.activeMergedBillsByOrderId.get(String(viewingOrder.orderId))} canManageMergedBills={list.canManageMergedBills} synced={isOrderSynced(viewingOrder)} updating={list.updatingOrderId === viewingOrder.orderId} syncError={list.syncError} receiptBusy={receipt.busy} receiptError={receipt.error} renderStatusBadge={renderStatusBadge} renderSyncBadge={renderSyncBadge} onClose={actions.closeOrder} onRetry={actions.retrySync} onUpdate={actions.updateOrder} onPrint={receipt.print} onExport={receipt.exportPdf} />}
-      <DeleteOrderDialog order={deleteTarget} deleting={deleting} error={deleteError} onCancel={cancelDelete} onConfirm={confirmDelete} />
+      <DeleteOrderDialog order={deleteTarget} canHardDeleteOrders={list.canHardDeleteOrders} deleting={deleting} error={deleteError} onCancel={cancelDelete} onConfirm={confirmDelete} />
       <OrderPaymentDialog order={paymentTarget} onClose={() => setPaymentTarget(null)} onSubmit={actions.recordPayment} />
     </AppShell>
   );

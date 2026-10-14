@@ -111,17 +111,17 @@ export default function LoginPage({
     window.requestAnimationFrame(() => pinRef.current?.focus());
   }, [loginError]);
 
-  const sheetSyncTitle = syncStatus?.loading
-    ? "กำลังเชื่อมต่อ Google Sheets"
+  const backendSyncTitle = syncStatus?.loading
+    ? "กำลังเชื่อมต่อระบบข้อมูล"
     : syncStatus?.error
-      ? `เชื่อมต่อ Google Sheets ไม่สำเร็จ: ${syncStatus.error}`
-      : `เชื่อมต่อ Google Sheets แล้ว${syncStatus?.lastSyncedAt ? ` · ${syncStatus.lastSyncedAt}` : ""}`;
-  const sheetSyncClassName = syncStatus?.loading
+      ? `เชื่อมต่อระบบข้อมูลไม่สำเร็จ: ${syncStatus.error}`
+      : `เชื่อมต่อระบบข้อมูลแล้ว${syncStatus?.lastSyncedAt ? ` · ${syncStatus.lastSyncedAt}` : ""}`;
+  const backendSyncClassName = syncStatus?.loading
     ? "border-amber-200 bg-amber-50 text-amber-700"
     : syncStatus?.error
       ? "border-red-200 bg-red-50 text-red-700"
       : "border-green-200 bg-green-50 text-green-700";
-  const sheetSyncDotClassName = syncStatus?.loading
+  const backendSyncDotClassName = syncStatus?.loading
     ? "bg-amber-500"
     : syncStatus?.error
       ? "bg-red-500"
@@ -464,19 +464,19 @@ export default function LoginPage({
                     </h2>
                     {syncStatus?.enabled && (
                       <motion.span
-                        className={`inline-flex h-[18px] items-center gap-1 rounded-full border px-1.5 text-[7px] font-black leading-none shadow-sm ${sheetSyncClassName}`}
-                        title={sheetSyncTitle}
-                        aria-label={sheetSyncTitle}
+                        className={`inline-flex h-[18px] items-center gap-1 rounded-full border px-1.5 text-[7px] font-black leading-none shadow-sm ${backendSyncClassName}`}
+                        title={backendSyncTitle}
+                        aria-label={backendSyncTitle}
                         initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.8 }}
                         animate={{ opacity: 1, scale: 1 }}
                         transition={{ delay: shouldReduceMotion ? 0 : 0.78, duration: shouldReduceMotion ? 0 : 0.32, ease: EASE_OUT }}
                       >
                         <motion.span
-                          className={`h-1.5 w-1.5 rounded-full ${sheetSyncDotClassName}`}
+                          className={`h-1.5 w-1.5 rounded-full ${backendSyncDotClassName}`}
                           animate={syncStatus?.loading && !shouldReduceMotion ? { opacity: [0.35, 1, 0.35] } : undefined}
                           transition={{ duration: 1.15, repeat: Infinity, ease: "easeInOut" }}
                         />
-                        GS
+                        ข้อมูล
                       </motion.span>
                     )}
                   </div>

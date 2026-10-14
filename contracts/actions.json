@@ -10,6 +10,7 @@
     "updateOrderStatus": { "channel": "pos", "readOnly": false, "roles": ["Seller", "Manager", "Admin"] },
     "recordOrderPayment": { "channel": "pos", "readOnly": false, "roles": ["Seller", "Manager", "Admin"] },
     "deleteOrder": { "channel": "pos", "readOnly": false, "roles": ["Seller", "Manager", "Admin"] },
+    "hardDeleteOrder": { "channel": "pos", "readOnly": false, "roles": ["Admin"] },
     "mergeCustomerBills": { "channel": "pos", "readOnly": false, "roles": ["Manager", "Admin"] },
     "updateMergedBillStatus": { "channel": "pos", "readOnly": false, "roles": ["Manager", "Admin"] },
     "cancelMergedBill": { "channel": "pos", "readOnly": false, "roles": ["Manager", "Admin"] },

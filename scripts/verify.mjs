@@ -7,7 +7,6 @@ const checks = [
   ["git", ["diff", "--check"]],
   [nodeCommand, ["--test"]],
   [nodeCommand, ["scripts/verify-contracts.mjs"]],
-  [nodeCommand, ["scripts/verify-apps-script.mjs"]],
   [nodeCommand, ["scripts/verify-security.mjs"]],
   [nodeCommand, [path.join("node_modules", "vite", "bin", "vite.js"), "build"]],
 ];

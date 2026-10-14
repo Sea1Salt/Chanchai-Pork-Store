@@ -45,7 +45,7 @@ export default function useCustomerProfileSync({
   products,
   orderLineItems,
   canSaveProfile,
-  sheetsEnabled,
+  backendEnabled,
   setCustomers,
   onSynced,
   onGlobalError,
@@ -118,7 +118,7 @@ export default function useCustomerProfileSync({
     );
 
     try {
-      if (sheetsEnabled) {
+      if (backendEnabled) {
         await upsertCustomer({
           ...nextCustomer,
           customPrices: serializeProfileCustomPrices(

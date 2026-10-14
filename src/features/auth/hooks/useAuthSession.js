@@ -3,7 +3,7 @@ import { getAuthState, getInitialData, loginSeller, logoutSeller } from "@/servi
 
 const LEGACY_CACHE_KEY = "pork-pos-google-sheets-cache-v5";
 
-export default function useAuthSession({ sheetsEnabled, setSyncStatus, onSynced, onSyncError, onApplyLoginSellers, onApplyInitialData, onResetSale, onResetStore, onNavigate, onSelectSeller, onClearPin, onCloseMobileNav }) {
+export default function useAuthSession({ backendEnabled, setSyncStatus, onSynced, onSyncError, onApplyLoginSellers, onApplyInitialData, onResetSale, onResetStore, onNavigate, onSelectSeller, onClearPin, onCloseMobileNav }) {
   const [session, setSession] = useState(null);
   const [status, setStatus] = useState("checking");
   const [bootstrapError, setBootstrapError] = useState("");
@@ -12,7 +12,7 @@ export default function useAuthSession({ sheetsEnabled, setSyncStatus, onSynced,
   const [loginBusy, setLoginBusy] = useState(false);
 
   useEffect(() => {
-    if (!sheetsEnabled) { setStatus("guest"); return undefined; }
+    if (!backendEnabled) { setStatus("guest"); return undefined; }
     setStatus("checking"); setBootstrapError("");
     try { window.localStorage.removeItem(LEGACY_CACHE_KEY); } catch { /* cleanup must not block auth */ }
     setSyncStatus((current) => ({ ...current, loading: true, error: "" }));
@@ -42,7 +42,7 @@ export default function useAuthSession({ sheetsEnabled, setSyncStatus, onSynced,
     }
     bootstrap().finally(() => { if (!cancelled) setSyncStatus((current) => ({ ...current, loading: false })); });
     return () => { cancelled = true; };
-  }, [sheetsEnabled, retryKey]);
+  }, [backendEnabled, retryKey]);
 
   async function login(sellerId, pin) {
     if (loginBusy) return;

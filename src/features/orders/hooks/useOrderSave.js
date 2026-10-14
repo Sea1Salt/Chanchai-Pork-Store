@@ -19,7 +19,7 @@ export default function useOrderSave({
   paymentStatus,
   paymentSummary,
   deliveryStatus,
-  sheetsEnabled,
+  backendEnabled,
   orderLineItems,
   shouldSyncCustomerProfile,
   getCheckoutMemo,
@@ -47,7 +47,7 @@ export default function useOrderSave({
       orderId: nextOrderId,
       syncClientId,
       clientRequestId: syncClientId,
-      sheetSyncStatus: sheetsEnabled ? "pending" : "synced",
+      sheetSyncStatus: backendEnabled ? "pending" : "synced",
       sheetSyncError: "",
       time: "",
       sellerId,
@@ -75,7 +75,7 @@ export default function useOrderSave({
       })),
     };
 
-    setSyncStatus((current) => ({ ...current, loading: sheetsEnabled, error: "" }));
+    setSyncStatus((current) => ({ ...current, loading: backendEnabled, error: "" }));
     const profileLinesSnapshot = shouldSyncCustomerProfile ? orderLineItems : null;
     if (shouldSyncCustomerProfile) clearCustomerProfileTimer();
 

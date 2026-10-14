@@ -91,9 +91,15 @@ function CustomProductForm({ name, error, products, onNameChange, onAdd }) {
   );
 }
 
-function ProductGrid({ products, selectedProductIds, renderProductImage, onAddProduct }) {
+function ProductGrid({ products, catalogEmpty, selectedProductIds, renderProductImage, onAddProduct }) {
   if (products.length === 0) {
-    return <div className="py-12 text-center text-sm font-bold text-[#777]">ไม่พบสินค้าที่ค้นหา</div>;
+    return (
+      <div className="py-12 text-center text-sm font-bold text-[#777]" role="status">
+        {catalogEmpty
+          ? "ยังไม่มีสินค้าที่เปิดใช้งานในฐานข้อมูล กรุณาแจ้งผู้ดูแลให้เพิ่มหรือเปิดใช้งานสินค้า"
+          : "ไม่พบสินค้าที่ค้นหา"}
+      </div>
+    );
   }
 
   return (
@@ -143,6 +149,7 @@ export default function ProductPicker({
   categories,
   selectedCategory,
   productSearch,
+  catalogEmpty = false,
   visibleProducts,
   selectedProductIds,
   selectedCount,
@@ -220,6 +227,7 @@ export default function ProductPicker({
           <div className="space-y-4">
             <ProductGrid
               products={visibleProducts}
+              catalogEmpty={catalogEmpty && !hasSearch}
               selectedProductIds={selectedProductIds}
               renderProductImage={renderProductImage}
               onAddProduct={onAddProduct}

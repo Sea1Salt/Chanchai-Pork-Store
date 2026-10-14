@@ -1,6 +1,6 @@
 # Pork POS Codex Handoff
 
-อัปเดตล่าสุด: 5 กรกฎาคม 2026
+อัปเดตล่าสุด: 13 ตุลาคม 2026
 
 เอกสารนี้ใช้เป็นจุดเริ่มต้นสำหรับ Codex Thread ใหม่ เพื่อทำงานต่อในโปรเจกต์เดิมโดยไม่ต้องอ่านประวัติแชตทั้งหมด
 
@@ -22,9 +22,9 @@
 - Frontend: React 18 + Vite 6 + Tailwind CSS
 - Icons: Lucide React
 - PDF/Print: jsPDF + html2canvas
-- Database/API: Google Sheets + Google Apps Script Web App
+- Database/API: .NET API + SQL Server (โปรเจกต์ `../pork-pos-backend`)
 - Production URL: `https://pork-pos-frontend.vercel.app`
-- Local URL ที่ใช้ล่าสุด: `http://127.0.0.1:5175/`
+- Local URL เริ่มต้น: `http://127.0.0.1:5173/`
 - Git remote ที่ผู้ใช้ให้ไว้: `https://github.com/Sea1Salt/pork-pos-frontend.git`
 - สีหลัก: `#96342F`
 
@@ -32,11 +32,15 @@
 
 ```powershell
 cd "C:\Users\achir\OneDrive\เอกสาร\New project\pork-pos-frontend"
-npm run dev -- --port 5175
-npm run build
+npm.cmd run dev:local
+npm.cmd run dev:remote
+npm.cmd run verify
 ```
 
-ถ้า port 5175 ถูกใช้อยู่ ให้ตรวจสอบ server เดิมก่อนเปิดตัวใหม่
+`dev:local` ใช้ .NET ที่ `http://127.0.0.1:5081` และ `dev:remote` ใช้
+`https://pork-store-api.nextgensea.com` โดยตรวจ HTTPS จริงก่อนเริ่ม (`dev:test`
+เป็น alias เดิม) หากจะสลับโหมด
+ให้หยุด frontend process เดิมก่อน โปรดอ่าน `docs/dotnet-backend-setup.md`
 
 ## โครงสร้างสำคัญ
 
@@ -45,9 +49,11 @@ pork-pos-frontend/
 |-- src/
 |   |-- App.jsx
 |   |-- components/ui/
-|   |-- services/googleSheetsApi.js
-|-- apps-script/
-|   |-- Code.gs
+|   |-- services/posApi.js
+|-- api/
+|   |-- auth.js, pos.js
+|-- server/
+|   |-- dotnet-proxy.js
 |-- public/
 |   |-- category-images/
 |   |-- product-images/
@@ -60,13 +66,13 @@ pork-pos-frontend/
 |   |   |-- shabu-grill/
 |   |   `-- addon/
 |-- docs/
-|   |-- google-sheets-setup.md
+|   |-- dotnet-backend-setup.md
 |   |-- pork-pos-system-valuation.html
 |   `-- CODEX_HANDOFF.md
 `-- package.json
 ```
 
-`src/App.jsx` มีประมาณ 4,210 บรรทัดและยังรวมหลายหน้าไว้ในไฟล์เดียว การแก้ครั้งถัดไปควรค้นหาจุดที่เกี่ยวข้องก่อน และหลีกเลี่ยง refactor ใหญ่พร้อมงาน UI เล็ก
+ก่อนแก้โค้ดให้ค้นหาหน้า/โมดูลที่เกี่ยวข้อง และหลีกเลี่ยง refactor ใหญ่พร้อมงาน UI เล็ก
 
 ## หน้าหลักของระบบ
 
@@ -81,76 +87,20 @@ pork-pos-frontend/
 - ตั้งราคาหมูประจำสัปดาห์
 - Dashboard กราฟรายวัน รายเดือน และรายปี
 
-## Google Sheets
+## .NET API และ SQL Server
 
-Frontend เรียก API ผ่าน:
+หน้าเว็บเรียก `src/services/posApi.js` ผ่าน URL ภายในเว็บเดียวกันเท่านั้น:
+`/api/auth` และ `/api/pos`. ทั้ง local adapter และ Vercel functions
+ส่งต่อไปยัง .NET API ที่กำหนดด้วย `PORK_POS_DOTNET_API_URL` ฝั่งเซิร์ฟเวอร์.
+ไม่มีการสำรองไปยังฐานข้อมูลอื่น.
 
-`src/services/googleSheetsApi.js`
+.NET จัดการ PIN, session cookie, สิทธิ์, validation, concurrency และ SQL Server.
+ห้ามใส่ connection string, PIN pepper หรือ session signing key ใน frontend
+หรือ env ของ Vercel frontend. `pork-store-api.nextgensea.com` เป็นปลายทาง remote.
+ก่อน deploy ต้องตรวจ URL .NET และ role/action ให้ตรงกับ `contracts/actions.json`.
 
-Environment variables:
-
-```text
-GOOGLE_SCRIPT_URL
-GOOGLE_SCRIPT_TOKEN
-SESSION_SECRET
-ALLOWED_ORIGINS
-```
-
-ห้ามใส่ค่าจริงของ token ลง Git และห้ามใช้ prefix `VITE_` กับ secret
-
-Apps Script ล่าสุดอยู่ที่:
-
-`apps-script/Code.gs`
-
-Spreadsheet ID ปัจจุบันถูกกำหนดใน `Code.gs`
-
-### Sheet schemas
-
-```text
-Sellers
-id, name, role, todayOrders, pin, pinHash, pinSalt, active
-
-Customers
-id, name, address, note, active, customPrices, savedProducts
-
-Products
-id, name, price, imageKey, active
-
-Orders
-orderId, clientRequestId, time, sellerId, seller, customerId, customerName, phone, total,
-paymentStatus, deliveryStatus, orderStatus,
-deliveryAddress, note, createdAt, updatedAt
-
-OrderItems
-orderId, productId, name, amount, weight, price
-```
-
-ไม่มี `PriceHistory` แล้ว และโค้ด migration จะลบ sheet เก่าที่ไม่ใช้
-
-### API actions
-
-```text
-getInitialData
-createOrder
-updateOrder
-updateOrderStatus
-upsertCustomer
-upsertSeller
-deleteCustomer
-deleteSeller
-updateProductPrice
-migrateDatabase
-setupDatabase
-```
-
-`updateOrder` ใช้ `LockService.getScriptLock()` เพื่อป้องกันการแก้บิลชนกัน และแทนที่ OrderItems ของบิลอย่างเป็นชุดเดียว
-
-ข้อควรระวัง:
-
-- `setupDatabase()` ล้างข้อมูลในทุก sheet แล้วสร้างใหม่ ห้ามรันกับข้อมูลจริงโดยไม่ยืนยัน
-- ถ้าปรับ schema ให้ใช้ `migrateDatabase()` และ deploy Apps Script เป็นเวอร์ชันใหม่
-- Google Apps Script Web App ต้องตั้งสิทธิ์ให้ frontend เรียกได้
-- Vercel ต้องตั้ง env ทั้ง Production และ Preview แล้ว Redeploy
+ข้อมูล migration เดิมอยู่ใน Git history และสำเนาก่อนย้ายระบบ ไม่ใช่ขั้นตอน
+deploy ของ frontend ปัจจุบัน.
 
 ## หมวดสินค้าและรูป
 
@@ -274,7 +224,7 @@ Local server ล่าสุดตอบ HTTP 200 ที่ port 5175
 - Order ID รูปแบบ `ORD-YYYYMMDD-NNN` และเลขรันเริ่มใหม่ทุกวัน
 - หน้า Checkout เลือกวันที่บิลได้
 - การพิมพ์และ PDF ต้องใช้รูปแบบใบเสร็จเดียวกัน ขนาด A4 แนวตั้ง
-- การแก้บิลเก่าต้องบันทึกกลับ Google Sheets รวม Orders และ OrderItems
+- การแก้บิลเก่าต้องบันทึกกลับ SQL Server ผ่าน .NET โดยรักษารายการสินค้าในอดีต
 
 ## แนวทาง UI
 
@@ -292,8 +242,8 @@ Local server ล่าสุดตอบ HTTP 200 ที่ port 5175
 ประเด็นเหล่านี้เคยถูกวิเคราะห์แล้วแต่ยังไม่ควรถือว่าแก้ครบ:
 
 - Vite env ที่ขึ้นต้น `VITE_` มองเห็นได้ใน browser bundle
-- PIN ผู้ขายและ app token ไม่ควรเป็นระบบยืนยันตัวตนระดับ production
-- Apps Script ควรตรวจสิทธิ์ตาม action ฝั่ง server
+- PIN ผู้ขายและ session cookie ต้องได้รับการตรวจจาก .NET ทุกครั้ง
+- .NET ต้องตรวจสิทธิ์ตาม action ฝั่ง server
 - Order ID ที่สร้างฝั่ง client อาจชนกันเมื่อใช้งานหลายเครื่องพร้อมกัน
 - การลบจริงควรพิจารณา soft delete และ audit trail
 - ควรเพิ่ม validation ฝั่ง server สำหรับยอด ราคา น้ำหนัก และสถานะ

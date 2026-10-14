@@ -1,19 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  dataBackendSupportsLegacyAuth,
-  getDataRepository,
-} from "../server/repositories/index.js";
-import {
   assertDataAction,
   isReadDataAction,
   POS_ACTION_ROLES,
 } from "../server/repositories/contract.js";
-
-test("data backend defaults to the existing Google provider", () => {
-  assert.equal(getDataRepository().name, "google");
-  assert.equal(dataBackendSupportsLegacyAuth(), true);
-});
 
 test("repository contract exposes every protected POS action", () => {
   assert.equal(POS_ACTION_ROLES.createOrder.includes("Seller"), true);

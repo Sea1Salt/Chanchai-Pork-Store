@@ -54,7 +54,7 @@ function getErrorMessage(error) {
     CANNOT_MODIFY_SELF: "ไม่สามารถเปลี่ยนชื่อ บทบาท หรือปิดบัญชีที่กำลังใช้งานอยู่ได้",
     LAST_ADMIN_REQUIRED: "ต้องมี Admin ที่เปิดใช้งานอย่างน้อย 1 คน",
     INVALID_PIN: "PIN ต้องเป็นตัวเลข 4–12 หลัก",
-    UNKNOWN_ACTION: "Google Apps Script ยังเป็นเวอร์ชันเก่า กรุณา Deploy Code.gs เวอร์ชันล่าสุด แล้วกดลองใหม่",
+    UNKNOWN_ACTION: "ระบบข้อมูลยังไม่รองรับรายการนี้ กรุณาติดต่อผู้ดูแลระบบ",
     FORBIDDEN: "เฉพาะ Admin เท่านั้นที่จัดการผู้ขายได้",
     UNAUTHENTICATED: "Session หมดอายุ กรุณาเข้าสู่ระบบใหม่",
   };

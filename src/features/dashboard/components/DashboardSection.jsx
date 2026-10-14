@@ -5,24 +5,28 @@ const SECTION_CONFIG = {
   sales: {
     id: "dashboard-sales-section",
     title: "หมูออก · การขาย",
-    subtitle: "ยอดขาย ลูกค้า สินค้า การชำระเงิน และงานจัดส่ง",
+    subtitle: "รายได้ · ลูกค้า · สินค้า · การชำระเงิน · การจัดส่ง",
     label: "หมูออก",
     Icon: ShoppingBasket,
     shellClass: "border-[#EAC8C4] bg-[#FFF7F5]",
-    accentClass: "bg-[#A84B43]",
-    iconClass: "bg-[#F4DEDB] text-[#A84B43]",
-    labelClass: "border-[#E4B9B4] bg-white/80 text-[#96342F]",
+    headerClass: "bg-[#96342F]",
+    iconClass: "bg-white/15 text-white ring-1 ring-white/20",
+    labelClass: "border-white/25 bg-white/10 text-white",
+    cardAccentClass: "[&_.dashboard-card]:border-l-[5px] [&_.dashboard-card]:border-l-[#C47A73]",
+    spacingClass: "mt-3 lg:mt-6",
   },
   receiving: {
     id: "dashboard-receiving-section",
     title: "หมูเข้า · การรับหมู",
-    subtitle: "ต้นทุนรับเข้า น้ำหนัก ต้นทุนเฉลี่ย และรายละเอียดชิ้นส่วน",
+    subtitle: "ต้นทุน · น้ำหนัก · ราคาต่อกก. · ประเภทชิ้นส่วน",
     label: "หมูเข้า",
     Icon: PackagePlus,
     shellClass: "border-[#D8B9BD] bg-[#F8EFF0]",
-    accentClass: "bg-[#65272D]",
-    iconClass: "bg-[#65272D] text-white shadow-sm",
-    labelClass: "border-[#CFA7AC] bg-[#F2E3E5] text-[#65272D]",
+    headerClass: "bg-[#65272D]",
+    iconClass: "bg-white/15 text-white ring-1 ring-white/20",
+    labelClass: "border-white/25 bg-white/10 text-white",
+    cardAccentClass: "[&_.dashboard-card]:border-l-[5px] [&_.dashboard-card]:border-l-[#9B5960]",
+    spacingClass: "mt-8 lg:mt-10",
   },
 };
 
@@ -33,19 +37,18 @@ export default function DashboardSection({ tone = "sales", children }) {
   return (
     <section
       aria-labelledby={config.id}
-      className={`relative mt-3 min-w-0 overflow-hidden rounded-2xl border p-2.5 pt-4 shadow-sm sm:p-3 sm:pt-5 lg:mt-6 lg:rounded-3xl lg:p-5 lg:pt-6 ${config.shellClass}`}
+      className={`min-w-0 overflow-hidden rounded-2xl border shadow-sm lg:rounded-3xl ${config.spacingClass} ${config.shellClass}`}
     >
-      <div className={`absolute inset-x-0 top-0 h-1.5 ${config.accentClass}`} aria-hidden="true" />
-      <header className="flex min-w-0 items-center justify-between gap-3">
+      <header className={`flex min-w-0 items-center justify-between gap-3 px-3 py-3 sm:px-4 sm:py-3.5 lg:px-5 lg:py-4 ${config.headerClass}`}>
         <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
           <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl sm:h-11 sm:w-11 lg:rounded-2xl ${config.iconClass}`}>
             <Icon size={20} aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h2 id={config.id} className="text-base font-black text-[#2A1718] sm:text-lg lg:text-xl">
+            <h2 id={config.id} className="text-base font-black text-white sm:text-lg lg:text-xl">
               {config.title}
             </h2>
-            <p className="mt-0.5 truncate text-[9px] font-bold text-[#777] sm:text-[10px] lg:text-xs" title={config.subtitle}>
+            <p className="mt-0.5 truncate text-[9px] font-bold text-white/75 sm:text-[10px] lg:text-xs" title={config.subtitle}>
               {config.subtitle}
             </p>
           </div>
@@ -54,7 +57,7 @@ export default function DashboardSection({ tone = "sales", children }) {
           {config.label}
         </span>
       </header>
-      <div className="mt-3 min-w-0 lg:mt-5">{children}</div>
+      <div className={`min-w-0 p-2.5 sm:p-3 lg:p-5 ${config.cardAccentClass}`}>{children}</div>
     </section>
   );
 }

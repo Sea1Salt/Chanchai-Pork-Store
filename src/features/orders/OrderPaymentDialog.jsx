@@ -9,8 +9,8 @@ function paymentErrorMessage(error) {
     ORDER_CONFLICT: "บิลถูกแก้ไขจากอุปกรณ์อื่น กรุณาโหลดข้อมูลล่าสุดแล้วลองอีกครั้ง",
     PAYMENT_REQUEST_CONFLICT: "รหัสการรับเงินนี้ถูกใช้กับข้อมูลอื่น กรุณาปิดหน้าต่างแล้วลองใหม่",
     PAYMENT_CONTROLLED_BY_MERGED_BILL: "บิลนี้อยู่ในบิลรวม ต้องรับชำระผ่านบิลรวม",
-    SCHEMA_MIGRATION_REQUIRED: "ฐานข้อมูลยังไม่รองรับการรับชำระ กรุณาอัปเดต Apps Script และรัน migration ก่อน",
-    UNKNOWN_ACTION: "Apps Script ที่เชื่อมต่อยังไม่รองรับการรับชำระ กรุณาตรวจ Web App URL และ deploy เวอร์ชันล่าสุด",
+    SCHEMA_MIGRATION_REQUIRED: "ฐานข้อมูลยังไม่รองรับการรับชำระ กรุณาติดต่อผู้ดูแลระบบเพื่ออัปเดตฐานข้อมูล",
+    UNKNOWN_ACTION: "ระบบข้อมูลยังไม่รองรับการรับชำระ กรุณาติดต่อผู้ดูแลระบบ",
   };
   return messages[error?.code] || error?.message || "บันทึกรับชำระไม่สำเร็จ กรุณาลองใหม่";
 }

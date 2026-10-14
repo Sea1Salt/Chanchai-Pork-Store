@@ -65,7 +65,7 @@ export function buildMergedBillReceipt(mergedBill) {
   }, new Map());
   return {
     ...mergedBill,
-    dateLabel: formatThaiDate(mergedBill?.createdAt || mergedBill?.updatedAt),
+    dateLabel: formatThaiDate(getOrderDateKey(mergedBill || {})),
     dailyGroups: Array.from(dailyTotals.values()).sort((left, right) => left.dateKey.localeCompare(right.dateKey)),
   };
 }

@@ -1,7 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import vm from "node:vm";
 import {
   buildCalendarDays,
   calculateOrderLine,
@@ -33,8 +31,10 @@ import {
   limitReceiptWeightInput,
   normalizeReceiptAmountInput,
   normalizePorkReceipts,
+  normalizeReceiptForSync,
   receiptItemsAreValid,
   roundReceiptWeight,
+  roundReceiptUnitCost,
   summarizeReceiptItems,
 } from "../src/features/receiving/receivingDomain.js";
 
@@ -309,6 +309,70 @@ test("receiving items reuse the dynamic three-field calculator", () => {
   assert.deepEqual(summarizeReceiptItems(items), { totalCost: 150, totalWeight: 1.5 });
 });
 
+test("receiving unit costs have SQL-compatible precision for derived and direct inputs", () => {
+  const derived = buildReceiptItems([{ id: "P001", name: "สามชั้น" }], {
+    P001: { amount: "100", weight: "3", price: "", drivers: ["amount", "weight"] },
+  });
+  assert.equal(derived[0].unitCost, 33.3333);
+  assert.equal(derived[0].amount, 100);
+  assert.equal(derived[0].weight, 3);
+
+  const expression = buildReceiptItems([{ id: "P002", name: "สันคอ" }], {
+    P002: { amount: "", weight: "2", price: "1.23456+2.34567", drivers: ["weight", "price"] },
+  });
+  assert.equal(expression[0].unitCost, 3.5802);
+  assert.equal(expression[0].amount, 7);
+  assert.equal(expression[0].weight, 2);
+
+  const direct = buildReceiptItems([{ id: "P003", name: "บดหยาบ" }], {
+    P003: { amount: "", weight: "1", price: "1.234567", drivers: ["weight", "price"] },
+  });
+  assert.equal(direct[0].unitCost, 1.2346);
+  assert.equal(direct[0].amount, 1);
+  assert.equal(direct[0].weight, 1);
+  assert.equal(roundReceiptUnitCost(120000 / 726.133), 165.259);
+});
+
+test("receiving keeps full manual cost precision for amount before rounding saved unit cost", () => {
+  const line = { amount: "", weight: "11112", price: "1.00009", drivers: ["weight", "price"] };
+  const raw = calculateOrderLine(line);
+  const calculated = calculateReceiptLine(line);
+  const [item] = buildReceiptItems([{ id: "TST-PRECISION", name: "ทดสอบ" }], {
+    "TST-PRECISION": line,
+  });
+
+  assert.equal(raw.price, 1.00009);
+  assert.equal(calculated.amount, 11113);
+  assert.equal(calculated.price, 1.0001);
+  assert.equal(item.amount, 11113);
+  assert.equal(item.weight, 11112);
+  assert.equal(item.unitCost, 1.0001);
+  assert.deepEqual(summarizeReceiptItems([item]), { totalCost: 11113, totalWeight: 11112 });
+});
+
+test("retry sync normalizes old optimistic unit cost without changing identity or totals", () => {
+  const failed = {
+    receiptId: "TST-RCV-FAILED",
+    clientRequestId: "TST-RCVREQ-KEEP",
+    updatedAt: "2026-10-04T03:01:00.000Z",
+    receivedAt: "2026-10-04T03:00:00.000Z",
+    totalCost: 120000,
+    totalWeight: 726.133,
+    items: [{ productId: "P001", amount: 120000, weight: 726.133, unitCost: 120000 / 726.133 }],
+  };
+  const normalized = normalizeReceiptForSync(failed);
+  assert.notEqual(normalized, failed);
+  assert.equal(normalized.clientRequestId, failed.clientRequestId);
+  assert.equal(normalized.receiptId, failed.receiptId);
+  assert.equal(normalized.updatedAt, failed.updatedAt);
+  assert.equal(normalized.totalCost, failed.totalCost);
+  assert.equal(normalized.totalWeight, failed.totalWeight);
+  assert.equal(normalized.items[0].amount, failed.items[0].amount);
+  assert.equal(normalized.items[0].weight, failed.items[0].weight);
+  assert.equal(normalized.items[0].unitCost, 165.259);
+  assert.equal(failed.items[0].unitCost, 120000 / 726.133);
+});
+
 test("receiving floors each line amount before summing the receipt", () => {
   const items = [
     { productId: "TST-QA-P001", amount: 500.8, weight: 4.29, unitCost: 116.736 },
@@ -346,7 +410,7 @@ test("invalid receiving lines cannot be saved", () => {
   assert.equal(receiptItemsAreValid([]), false);
 });
 
-test("pork receipts normalize sheet values without product images", () => {
+test("pork receipts normalize serialized values without product images", () => {
   const [receipt] = normalizePorkReceipts([{ receiptId: "RCV-20260812-001", receivedAt: "2026-08-12T03:00:00.000Z", totalCost: "250", totalWeight: "2.5", items: [{ productId: "P001", name: "สามชั้น", amount: "250", weight: "2.5", unitCost: "100", customItem: "false" }] }]);
   assert.equal(getReceiptDateKey(receipt), "2026-08-12");
   assert.equal(receipt.totalCost, 250);
@@ -364,46 +428,4 @@ test("legacy pork receipt normalization preserves an explicit decimal total cost
 
   assert.equal(receipt.totalCost, 1000.9);
   assert.equal(receipt.items[0].amount, 500.8);
-});
-
-test("Apps Script receiving save distinguishes create from update by version", () => {
-  const script = fs.readFileSync(new URL("../apps-script/Code.gs", import.meta.url), "utf8");
-  assert.match(script, /const isUpdate = Boolean\(expectedUpdatedAt\)/);
-  assert.match(script, /if \(isUpdate && !existing\) throw apiError_\("RECEIPT_NOT_FOUND"/);
-  assert.doesNotMatch(script, /if \(receipt\.receiptId && !existing\) throw apiError_\("RECEIPT_NOT_FOUND"/);
-});
-
-test("Apps Script product catalog supports creating and deleting other products safely", () => {
-  const script = fs.readFileSync(new URL("../apps-script/Code.gs", import.meta.url), "utf8");
-  assert.match(script, /Products: \["id", "name", "price", "imageKey", "category", "active"\]/);
-  assert.match(script, /function createProduct_\(payload\)/);
-  assert.match(script, /function deleteProduct_\(payload\)/);
-  assert.match(script, /deleteRow_\("Products", "id", productId\)/);
-  assert.match(script, /Only products in the other category can be deleted/);
-  assert.match(script, /preserveProductSequence_\(products\)/);
-  assert.match(script, /generateProductId_\(products\)/);
-  assert.doesNotMatch(script, /setProductActive/);
-  assert.match(script, /normalizeProductName_\(product\.name\) === normalizedName/);
-  assert.match(script, /category: currentProduct\.category \|\| inferProductCategory_\(productId\)/);
-  assert.match(script, /active: currentProduct\.active/);
-});
-
-test("Apps Script performance path reuses request data and batches writes", () => {
-  const script = fs.readFileSync(new URL("../apps-script/Code.gs", import.meta.url), "utf8");
-  assert.doesNotThrow(() => new vm.Script(script));
-  assert.match(script, /let REQUEST_CONTEXT = null/);
-  assert.match(script, /context\.spreadsheet = SpreadsheetApp\.openById/);
-  assert.match(script, /function readSheetValues_\(sheetName, providedSheet\)/);
-  assert.match(script, /sheet\.deleteRows\(groupStart, groupEnd - groupStart \+ 1\)/);
-  assert.match(script, /function updateProductPrices_\(payload\)/);
-  assert.match(script, /sheet\.getRange\(2, 1, rows\.length, headers\.length\)\.setValues\(rows\)/);
-
-  const context = vm.createContext({});
-  new vm.Script(script).runInContext(context);
-  const deleteRowGroups = vm.runInContext("deleteRowGroups_", context);
-  const deletedGroups = [];
-  deleteRowGroups({
-    deleteRows(start, count) { deletedGroups.push([start, count]); },
-  }, [2, 3, 7, 8, 9]);
-  assert.deepEqual(deletedGroups, [[7, 3], [2, 2]]);
 });

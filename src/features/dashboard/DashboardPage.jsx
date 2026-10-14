@@ -164,7 +164,7 @@ export default function DashboardPage({
           <DashCard label="ยอดยังไม่จ่าย" value={`฿${dashboard.unpaidTotal.toLocaleString()}`} icon={XCircle} color="#DC2626" />
           <DashCard label="รอจัดส่ง" value={dashboard.pendingCount} icon={Truck} color="#F59E0B" />
           <DashCard label="เฉลี่ยต่อบิล" value={`฿${averageBill.toLocaleString()}`} icon={ReceiptText} color="#8B5CF6" />
-          <DashCard label="น้ำหนักรวม" value={`${totalKg.toFixed(3)} กก.`} icon={Scale} color="#96342F" valueClassName="text-sm tracking-[-0.03em] tabular-nums sm:text-base lg:text-xl" />
+          <DashCard label="น้ำหนักรวม" value={`${totalKg.toFixed(3)} กก.`} icon={Scale} color="#96342F" valueClassName="tracking-[-0.03em]" />
         </div>
 
       <div className="mt-3 grid items-stretch gap-3 lg:mt-6 lg:gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(400px,0.9fr)]">

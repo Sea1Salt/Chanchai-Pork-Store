@@ -164,9 +164,6 @@ export default function CustomerProfilePanel({
                         {customer.address && (
                           <p className="mt-1 line-clamp-2 text-xs text-[#777]">{customer.address}</p>
                         )}
-                        {customer.note && (
-                          <p className="mt-1 line-clamp-2 text-xs text-[#999]">{customer.note}</p>
-                        )}
                       </div>
                     </button>
                     {!customer.systemProfile && (

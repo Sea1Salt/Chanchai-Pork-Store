@@ -1,53 +1,9 @@
 import React, { useState } from "react";
-import { ArrowLeft, CalendarDays, Copy, Plus, RefreshCw, Save, Search, Trash2, X } from "lucide-react";
+import { ArrowLeft, Plus, RefreshCw, Save, Search, Trash2, X } from "lucide-react";
 import { AppShell, PageTitle } from "@/components/pos/common";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-
-const THAI_SHORT_MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
-
-function getIsoWeekDateRange(isoWeek) {
-  const match = /^(\d{4})-W(\d{2})$/.exec(isoWeek);
-  if (!match) return isoWeek;
-
-  const year = Number(match[1]);
-  const week = Number(match[2]);
-  const firstThursday = new Date(Date.UTC(year, 0, 4));
-  const firstWeekMonday = new Date(firstThursday);
-  firstWeekMonday.setUTCDate(firstThursday.getUTCDate() - ((firstThursday.getUTCDay() + 6) % 7));
-
-  const start = new Date(firstWeekMonday);
-  start.setUTCDate(firstWeekMonday.getUTCDate() + (week - 1) * 7);
-
-  const end = new Date(start);
-  end.setUTCDate(start.getUTCDate() + 6);
-
-  return { start, end };
-}
-
-function formatThaiIsoWeekRange(isoWeek) {
-  const range = getIsoWeekDateRange(isoWeek);
-  if (typeof range === "string") return range;
-
-  const { start, end } = range;
-  const startDay = start.getUTCDate();
-  const endDay = end.getUTCDate();
-  const startMonth = THAI_SHORT_MONTHS[start.getUTCMonth()];
-  const endMonth = THAI_SHORT_MONTHS[end.getUTCMonth()];
-  const startYear = start.getUTCFullYear();
-  const endYear = end.getUTCFullYear();
-
-  if (startYear === endYear && startMonth === endMonth) {
-    return `${startDay}–${endDay} ${endMonth} ${endYear}`;
-  }
-
-  if (startYear === endYear) {
-    return `${startDay} ${startMonth}–${endDay} ${endMonth} ${endYear}`;
-  }
-
-  return `${startDay} ${startMonth} ${startYear}–${endDay} ${endMonth} ${endYear}`;
-}
 
 export default function PricesPage({
   appShellProps,
@@ -59,7 +15,6 @@ export default function PricesPage({
   onSearchChange,
   draftPrices,
   onDraftPriceChange,
-  onCopyPreviousPrices,
   onSaveAllPrices,
   onSaveProductPrice,
   priceSaveBusy,
@@ -78,8 +33,6 @@ export default function PricesPage({
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
-  const currentPriceWeek = "2026-W20";
-  const currentPriceWeekLabel = formatThaiIsoWeekRange(currentPriceWeek);
   const activeCategory = categories.find((category) => category.id === selectedCategory);
   const normalizedSearch = search.trim().toLocaleLowerCase("th");
   const isSearching = normalizedSearch.length > 0;
@@ -134,27 +87,21 @@ export default function PricesPage({
     <AppShell {...appShellProps}>
       <div className="mb-4 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
         <PageTitle
-          title={activeCategory ? activeCategory.label : "ตั้งราคาหมูประจำสัปดาห์"}
+          title={activeCategory ? activeCategory.label : "ราคาหมูประจำสัปดาห์"}
           subtitle={activeCategory ? "แก้ราคากลางของสินค้าในหมวดนี้" : "เลือกหมวดสินค้าเพื่อเข้าไปตั้งราคา"}
           compact
           dense
         />
-        <div className="flex flex-wrap gap-2">
-          {activeCategory && (
-            <Button
-              onClick={() => onCategoryChange(null)}
-              variant="outline"
-              className="h-8 rounded-lg border-[#96342F] px-3 text-xs font-black text-[#96342F] hover:bg-[#F8ECEB] lg:h-10 lg:rounded-xl lg:px-4 lg:text-sm"
-            >
-              <ArrowLeft size={14} className="mr-1.5 lg:mr-2 lg:h-[18px] lg:w-[18px]" />
-              กลับไปเลือกหมวด
-            </Button>
-          )}
-          <div className="rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#777] shadow-sm lg:rounded-xl lg:px-3 lg:py-2 lg:text-xs">
-            <CalendarDays size={14} className="mr-1.5 inline lg:mr-2 lg:h-4 lg:w-4" />
-            {currentPriceWeekLabel}
-          </div>
-        </div>
+        {activeCategory && (
+          <Button
+            onClick={() => onCategoryChange(null)}
+            variant="outline"
+            className="h-8 rounded-lg border-[#96342F] px-3 text-xs font-black text-[#96342F] hover:bg-[#F8ECEB] lg:h-10 lg:rounded-xl lg:px-4 lg:text-sm"
+          >
+            <ArrowLeft size={14} className="mr-1.5 lg:mr-2 lg:h-[18px] lg:w-[18px]" />
+            กลับไปเลือกหมวด
+          </Button>
+        )}
       </div>
 
       <Card className="rounded-xl border bg-white shadow-sm lg:rounded-3xl">
@@ -215,15 +162,7 @@ export default function PricesPage({
           ) : (
             <>
               {activeCategory && !isSearching && (
-                <div className="mb-3 grid gap-2 md:grid-cols-2">
-                  <Button
-                    onClick={onCopyPreviousPrices}
-                    variant="outline"
-                    className="h-8 rounded-lg border-[#96342F] text-xs font-black uppercase text-[#96342F] hover:bg-[#F8ECEB] lg:h-10 lg:rounded-xl lg:text-sm"
-                  >
-                    <Copy size={14} className="mr-1.5 lg:mr-2 lg:h-[18px] lg:w-[18px]" />
-                    คัดลอกราคาจากสัปดาห์ที่แล้ว
-                  </Button>
+                <div className="mb-3 grid gap-2">
                   <Button
                     onClick={onSaveAllPrices}
                     disabled={priceSaveBusy}
@@ -347,8 +286,8 @@ export default function PricesPage({
             <div className="flex items-start gap-3">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#F8ECEB] text-[#B94A43]"><Trash2 size={20} /></div>
               <div>
-                <h2 id="delete-product-title" className="text-lg font-black">ลบสินค้าออกจากชีต?</h2>
-                <p className="mt-1 text-xs font-bold text-[#777]">“{deleteTarget.name}” จะถูกลบออกจาก Products ถาวร แต่ข้อมูลในบิลเก่าจะยังอยู่</p>
+                <h2 id="delete-product-title" className="text-lg font-black">ลบสินค้าออกจากรายการ?</h2>
+                <p className="mt-1 text-xs font-bold text-[#777]">“{deleteTarget.name}” จะถูกลบออกจากรายการสินค้าถาวร แต่ข้อมูลในบิลเก่าจะยังอยู่</p>
               </div>
             </div>
             {deleteError && <div className="mt-3 rounded-xl bg-[#F8ECEB] p-3 text-xs font-bold text-[#B94A43]">{deleteError}</div>}

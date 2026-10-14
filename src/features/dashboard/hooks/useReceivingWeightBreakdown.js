@@ -11,10 +11,10 @@ const rangeCache = new Map();
 
 function getErrorMessage(error) {
   if (error?.code === "UNKNOWN_ACTION") {
-    return "Apps Script ที่เชื่อมต่อยังไม่รองรับข้อมูลน้ำหนักรับหมูรายเดือน/รายปี กรุณาตรวจ Web App URL และ deploy เวอร์ชันล่าสุด";
+    return "ระบบข้อมูลยังไม่รองรับข้อมูลน้ำหนักรับหมูรายเดือน/รายปี กรุณาติดต่อผู้ดูแลระบบ";
   }
   if (error?.code === "UNSUPPORTED_PERIOD_SELECTION") {
-    return "Apps Script ที่เชื่อมต่อยังไม่รองรับการเลือกเดือน กรุณา deploy Code.gs เวอร์ชันล่าสุด";
+    return "ระบบข้อมูลยังไม่รองรับการเลือกเดือน กรุณาติดต่อผู้ดูแลระบบ";
   }
   return error?.message || "โหลดข้อมูลน้ำหนักรับหมูไม่สำเร็จ";
 }

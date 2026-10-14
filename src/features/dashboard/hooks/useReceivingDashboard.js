@@ -9,7 +9,7 @@ const rangeCache = new Map();
 
 function getErrorMessage(error) {
   if (error?.code === "UNKNOWN_ACTION") {
-    return "Apps Script ที่เชื่อมต่อยังไม่รองรับกราฟยอดรับหมู กรุณาตรวจ Web App URL และ deploy เวอร์ชันล่าสุด";
+    return "ระบบข้อมูลยังไม่รองรับกราฟยอดรับหมู กรุณาติดต่อผู้ดูแลระบบ";
   }
   return error?.message || "โหลดข้อมูลยอดรับหมูไม่สำเร็จ";
 }

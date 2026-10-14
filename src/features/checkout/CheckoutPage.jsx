@@ -185,7 +185,7 @@ export default function CheckoutPage({
                 </p>
               )}
               <p className="mt-3 rounded-xl bg-[#F7F7F7] p-3 text-[11px] leading-5 text-[#777]">
-                PDF/Print และ Google Sheets จะใช้ราคารวมของแต่ละรายการหลังปัดตามหลัก 0.50 บาท
+                PDF/Print และบิลที่บันทึกจะใช้ราคารวมของแต่ละรายการหลังปัดตามหลัก 0.50 บาท
               </p>
             </CardContent>
           </Card>

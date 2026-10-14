@@ -53,6 +53,16 @@ export async function deleteOrder({ orderId, expectedUpdatedAt }) {
   return request("deleteOrder", { orderId, expectedUpdatedAt });
 }
 
+export async function hardDeleteOrder({ orderId, expectedUpdatedAt, expectedMergedBills, expectedAffectedOrderIds }) {
+  return request("hardDeleteOrder", {
+    orderId,
+    expectedUpdatedAt,
+    expectedMergedBills,
+    expectedAffectedOrderIds,
+    confirmPermanentDelete: true,
+  });
+}
+
 export async function mergeCustomerBills({ customerId, sourceOrders, clientRequestId }) {
   return request("mergeCustomerBills", { customerId, sourceOrders, clientRequestId });
 }

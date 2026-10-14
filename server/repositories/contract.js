@@ -12,6 +12,7 @@ export const POS_ACTION_ROLES = Object.freeze({
   updateOrderStatus: ["Seller", "Manager", "Admin"],
   recordOrderPayment: ["Seller", "Manager", "Admin"],
   deleteOrder: ["Seller", "Manager", "Admin"],
+  hardDeleteOrder: ["Admin"],
   mergeCustomerBills: ["Manager", "Admin"],
   updateMergedBillStatus: ["Manager", "Admin"],
   cancelMergedBill: ["Manager", "Admin"],

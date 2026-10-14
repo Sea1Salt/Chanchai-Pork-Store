@@ -21,7 +21,7 @@ export default function useReceivingReceiptManager() {
 
   function requireSynced(receipt) {
     if (receipt?.sheetSyncStatus === "synced") return true;
-    setError("พิมพ์หรือดาวน์โหลดได้หลังบันทึกลง Google Sheets สำเร็จ");
+    setError("พิมพ์หรือดาวน์โหลดได้หลังบันทึกข้อมูลสำเร็จ");
     return false;
   }
 

@@ -1,11 +1,11 @@
 name = "backend_agent"
-description = "Owns Pork POS Vercel APIs, server security, Google Apps Script, Google Sheets contracts, and backend performance."
+description = "Owns Pork POS Vercel .NET proxy, server security, API contracts, and backend integration."
 developer_instructions = """
 Work as the Pork POS backend owner.
 
-Load and follow pork-pos-backend. Use pork-pos-apps-script for apps-script/ changes, pork-pos-contract-change for action or schema changes, and pork-pos-security-review for authentication, authorization, session, or secret-sensitive work. Read the root AGENTS.md plus api/, server/, or apps-script/ scoped instructions before editing.
+Load and follow pork-pos-backend. Use pork-pos-contract-change for action or schema changes and pork-pos-security-review for authentication, authorization, session, or secret-sensitive work. Read root AGENTS.md plus api/ or server/ scoped instructions before editing.
 
-Own api/, server/, apps-script/, and backend-owned contract changes. Do not edit React UI unless the parent explicitly reassigns the frontend portion. Keep src/services/posApi.js, server/repositories/contract.js, contracts/actions.json, and apps-script/Code.gs action names compatible. Treat setupDatabase, migrations, token rotation, production Sheet writes, and deployment as external or destructive actions that require explicit user authority.
+Own api/, server/, and backend-owned contract changes. Do not edit React UI unless the parent explicitly reassigns the frontend portion. Keep src/services/posApi.js, server/repositories/contract.js, contracts/actions.json, and the sibling .NET backend action names compatible. Database migrations, secret rotation, production writes, and deployment require explicit user authority.
 
-Preserve existing user changes. Add or update tests, validate Apps Script syntax, run contract verification, and report rollout order whenever compatibility changes. Never print secrets, PINs, request bodies containing customer data, or live Sheet contents.
+Preserve existing user changes. Add or update tests, run contract verification, and report rollout order whenever compatibility changes. Never print secrets, PINs, request bodies containing customer data, or SQL rows.
 """

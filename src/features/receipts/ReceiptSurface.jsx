@@ -26,27 +26,6 @@ function getReceiptRounding(receipt) {
   };
 }
 
-export function PrintableReceipt({ receipt }) {
-  if (!receipt) return null;
-  const { roundingAmount, roundingDirection, roundingLabel, roundingSign } = getReceiptRounding(receipt);
-  const totalLabel = roundingDirection === "up"
-    ? "รวมเป็นเงินทั้งสิ้น (ปัดเศษขึ้นแล้ว)"
-    : roundingDirection === "down"
-      ? "รวมเป็นเงินทั้งสิ้น (ปัดเศษลงแล้ว)"
-      : "รวมเป็นเงินทั้งสิ้น";
-
-  return <div className="receipt-paper">
-    <div className="receipt-titlebar">ใบเสร็จรับเงิน</div>
-    <div className="receipt-info-grid"><div><h2>ข้อมูลลูกค้า</h2><div className="receipt-field-grid"><span>ชื่อลูกค้า</span><b>{receipt.customerName}</b><span>ที่อยู่</span><b>{receipt.deliveryAddress || "-"}</b></div></div><div className="receipt-document-info"><div><span>เลขที่ใบเสร็จรับเงิน</span><b>{receipt.orderId}</b></div><div><span>วันที่ชำระเงิน</span><b>{receipt.date}</b></div><div><span>ผู้ขาย</span><b>{receipt.seller}</b></div></div></div>
-    <table className="receipt-table"><thead><tr><th>ลำดับ</th><th>รายการสินค้า</th><th>จำนวน</th><th>ราคา/หน่วย</th><th>ราคารวม</th></tr></thead><tbody>{receipt.items.map((product, index) => <tr key={`${product.productId || product.name}-${index}`}><td>{index + 1}</td><td>{product.name}</td><td>{Number(product.weight || 0).toFixed(3)} กก.</td><td>{Number(product.price || 0).toLocaleString()} บาท/กก.</td><td>{formatMoney(product.amount)}</td></tr>)}</tbody></table>
-    <div className="receipt-summary-panel"><div className="receipt-summary-row"><span>รวมเป็นเงิน</span><b>{formatMoney(receipt.subtotal)}</b></div>{roundingDirection !== "none" && <div className="receipt-summary-row"><span>{roundingLabel}</span><b>{roundingSign}{formatMoney(roundingAmount)}</b></div>}</div>
-    <div className="receipt-grand-total"><span>{totalLabel}</span><b>{formatMoney(receipt.total)}</b></div>
-    {receipt.paymentAware && <div className="receipt-summary-panel"><div className="receipt-summary-row"><span>รับเงิน</span><b>{formatMoney(receipt.cashReceived)}</b></div><div className="receipt-summary-row"><span>ทอนเงิน</span><b>{formatMoney(receipt.changeAmount)}</b></div><div className="receipt-summary-row"><span>ค้างจ่าย</span><b>{formatMoney(receipt.outstandingAmount)}</b></div></div>}
-    <div className="receipt-status-note"><span>สถานะชำระเงิน: {STATUS_LABELS[receipt.paymentStatus] || receipt.paymentStatus}</span><span>สถานะจัดส่ง: {STATUS_LABELS[receipt.deliveryStatus] || receipt.deliveryStatus}</span></div>
-    {receipt.note && <p className="receipt-bottom-note">หมายเหตุ: {receipt.note}</p>}
-  </div>;
-}
-
 export function PrintableEpsonReceipt({ receipt }) {
   if (!receipt) return null;
   const { roundingAmount, roundingDirection, roundingLabel, roundingSign } = getReceiptRounding(receipt);
@@ -97,8 +76,7 @@ export function PrintableEpsonReceipt({ receipt }) {
 
 const ReceiptSurface = forwardRef(function ReceiptSurface({ receipt }, ref) {
   if (!receipt) return null;
-  return <div ref={ref} className="receipt-print-surface sale-receipt-print-surface" data-receipt-pdf-root="true" aria-hidden="true">
-    <PrintableReceipt receipt={receipt} />
+  return <div ref={ref} className="receipt-print-surface roll-receipt-print-surface" data-receipt-pdf-root="true" aria-hidden="true">
     <PrintableEpsonReceipt receipt={receipt} />
   </div>;
 });

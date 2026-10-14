@@ -1,6 +1,6 @@
 ---
 name: pork-pos-frontend
-description: Implement Pork POS React/Vite frontend changes. Use for pages, components, client state, forms, responsive layout, accessibility, formatting, optimistic UI, and src/services/posApi.js integration. Do not use for Vercel API, server, Apps Script, or Google Sheets implementation.
+description: Implement Pork POS React/Vite frontend changes. Use for pages, components, client state, forms, responsive layout, accessibility, formatting, optimistic UI, and src/services/posApi.js integration. Do not use for Vercel proxy or .NET backend implementation.
 ---
 
 # Pork POS Frontend
@@ -19,7 +19,7 @@ description: Implement Pork POS React/Vite frontend changes. Use for pages, comp
 
 ## Frontend invariants
 
-- Never expose Apps Script URLs, tokens, session secrets, or Sheet access in browser code.
+- Never expose .NET target URLs, database credentials, or session secrets in browser code.
 - Preserve UTF-8 Thai text and the existing visual language.
 - Keep receiving weights at no more than three decimal places.
 - Prefer extraction into focused feature files over growing `src/App.jsx`.
