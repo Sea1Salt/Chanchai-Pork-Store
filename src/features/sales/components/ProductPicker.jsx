@@ -188,7 +188,7 @@ export default function ProductPicker({
         role="dialog"
         aria-modal="true"
         aria-labelledby="product-picker-title"
-        className="flex h-[100dvh] max-h-[100dvh] min-h-0 w-full flex-col bg-white pt-[env(safe-area-inset-top)] shadow-2xl sm:h-[760px] sm:max-h-[88vh] sm:max-w-4xl sm:rounded-3xl sm:pt-0"
+        className="flex h-[60%] max-h-full min-h-0 w-full flex-col bg-white pt-[env(safe-area-inset-top)] shadow-2xl sm:h-[760px] sm:max-h-[88vh] sm:max-w-4xl sm:rounded-3xl sm:pt-0"
       >
         <div className="flex shrink-0 items-center justify-between border-b border-[#ECECEC] px-4 py-4 sm:px-6">
           <div>

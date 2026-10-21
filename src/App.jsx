@@ -1609,6 +1609,10 @@ export default function PorkPOSFrontend() {
         appShellProps={appShellProps}
         checkoutDate={checkoutDate}
         onCheckoutDateChange={(value) => setCheckoutDate(value || formatDateKey(new Date()))}
+        onBackToProducts={() => {
+          syncCheckoutMemoFromInputs();
+          setPage("sell");
+        }}
         checkoutDateTime={checkoutDateTime}
         orderId={orderId}
         seller={activeSeller}

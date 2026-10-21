@@ -49,9 +49,9 @@ function CompactPicker({ open, categories, products, selectedIds, customProducts
   };
   return createPortal(
     <div className="fixed inset-0 z-[110] flex items-end bg-black/50 sm:items-center sm:justify-center sm:p-4">
-      <div className="flex h-[92dvh] w-full flex-col bg-white shadow-2xl sm:h-[620px] sm:max-h-[86vh] sm:max-w-3xl sm:rounded-2xl">
+      <div role="dialog" aria-modal="true" aria-labelledby="receiving-product-picker-title" className="flex h-[60%] min-h-0 w-full flex-col bg-white pt-[env(safe-area-inset-top)] shadow-2xl sm:h-[620px] sm:max-h-[86vh] sm:max-w-3xl sm:rounded-2xl sm:pt-0">
         <div className="flex items-center justify-between border-b px-3 py-2.5 sm:px-4">
-          <div><h2 className="text-lg font-black">เพิ่มสินค้ารับเข้า</h2><p className="text-[11px] font-bold text-[#777]">เลือกสินค้าโดยไม่แสดงรูป</p></div>
+          <div><h2 id="receiving-product-picker-title" className="text-lg font-black">เพิ่มสินค้ารับเข้า</h2><p className="text-[11px] font-bold text-[#777]">เลือกสินค้าโดยไม่แสดงรูป</p></div>
           <button onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F3F3F3]" aria-label="ปิด"><X size={17} /></button>
         </div>
         <div className="shrink-0 border-b px-3 py-2.5 sm:px-4">
@@ -60,7 +60,7 @@ function CompactPicker({ open, categories, products, selectedIds, customProducts
             {categories.map((item) => <button key={item.id} onClick={() => { setCategory(item.id); setSearch(""); }} className={`h-8 shrink-0 rounded-full border px-2.5 text-[11px] font-black ${category === item.id ? "border-[#96342F] bg-[#F8ECEB] text-[#96342F]" : "border-[#E5E5E5] bg-white text-[#666]"}`}>{item.label}</button>)}
           </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-2.5 sm:p-3">
+        <div className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain p-2.5 sm:p-3">
           <div className="space-y-3"><div className="grid gap-1.5 sm:grid-cols-2">{visible.map((product) => {
             const added = selectedIds.has(product.id);
             return <button key={product.id} disabled={added} onClick={() => onAdd(product)} className={`flex min-h-12 items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left ${added ? "border-[#96342F] bg-[#F8ECEB]" : "border-[#E7E7E7] bg-white"}`}><span className="min-w-0 truncate text-sm font-black">{product.name}</span><span className={`flex h-7 shrink-0 items-center justify-center rounded-full text-[10px] font-black ${added ? "bg-[#96342F] px-2 text-white" : "w-7 bg-[#F3F3F3] text-[#96342F]"}`}>{added ? "เพิ่มแล้ว" : <Plus size={15} />}</span></button>;
@@ -71,7 +71,7 @@ function CompactPicker({ open, categories, products, selectedIds, customProducts
             {customProducts.length > 0 && <div className="mt-3 space-y-1.5">{customProducts.map((product) => <div key={product.id} className="flex items-center justify-between rounded-lg bg-[#F8ECEB] px-3 py-2 text-xs font-black"><span className="truncate">{product.name}</span><span className="text-[#96342F]">เพิ่มแล้ว</span></div>)}</div>}
           </div>}</div>
         </div>
-        <div className="border-t p-2.5 sm:px-4"><Button onClick={onClose} className="h-10 w-full rounded-lg bg-[#96342F] text-sm font-black">เสร็จสิ้น · เลือกแล้ว {selectedIds.size} รายการ</Button></div>
+        <div className="shrink-0 border-t p-2.5 sm:px-4" style={{ paddingBottom: "max(0.625rem, env(safe-area-inset-bottom))" }}><Button onClick={onClose} className="h-10 w-full rounded-lg bg-[#96342F] text-sm font-black">เสร็จสิ้น · เลือกแล้ว {selectedIds.size} รายการ</Button></div>
       </div>
     </div>, document.body
   );

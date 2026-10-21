@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { Banknote, FileDown, FileText, Link2, Printer, Trash2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getOrderPaymentSummary } from "@/features/payments/orderPayments";
@@ -10,8 +11,27 @@ function DocumentButton({ label, orderId, icon: Icon, ...props }) {
 }
 
 export default function OrdersTable({ orders, activeMergedBillsByOrderId, mergedBills, canManageMergedBills, canHardDeleteOrders, isOrderSynced, renderStatusBadge, renderSyncBadge, onRetry, onRequestPayment, onDelivered, onOpen, onPrint, onExport, onRequestDelete, receiptBusy }) {
+  const scrollRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const mobile = window.matchMedia("(max-width: 767px)");
+    const alignInitialColumn = () => {
+      const scroll = scrollRef.current;
+      if (!scroll) return;
+      const headers = scroll.querySelectorAll("thead th");
+      const target = mobile.matches && headers.length >= 3
+        ? scroll.scrollLeft + headers[2].getBoundingClientRect().left - headers[0].getBoundingClientRect().right
+        : 0;
+      scroll.scrollTo({ left: Math.max(0, target), behavior: "instant" });
+    };
+
+    alignInitialColumn();
+    mobile.addEventListener("change", alignInitialColumn);
+    return () => mobile.removeEventListener("change", alignInitialColumn);
+  }, []);
+
   return <div className="orders-table-shell">
-    <div className="orders-table-scroll" role="region" aria-label="รายการบิลแบบตาราง เลื่อนเพื่อดูข้อมูลเพิ่มเติม" tabIndex={0}>
+    <div ref={scrollRef} className="orders-table-scroll" role="region" aria-label="รายการบิลแบบตาราง เลื่อนเพื่อดูข้อมูลเพิ่มเติม" tabIndex={0}>
       <table className="orders-table">
         <caption className="sr-only">บิลที่ตรงกับวันที่และตัวกรองที่เลือก {orders.length} รายการ</caption>
         <colgroup>

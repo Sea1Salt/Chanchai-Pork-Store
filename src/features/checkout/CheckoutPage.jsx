@@ -1,5 +1,5 @@
 import React from "react";
-import { CalendarDays, FileText, Printer } from "lucide-react";
+import { ArrowLeft, CalendarDays, FileText, Printer } from "lucide-react";
 import { AppShell, CardBlock, InfoBox, PageTitle, StatusButton } from "@/components/pos/common";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -9,6 +9,7 @@ export default function CheckoutPage({
   appShellProps,
   checkoutDate,
   onCheckoutDateChange,
+  onBackToProducts,
   checkoutDateTime,
   orderId,
   seller,
@@ -39,17 +40,22 @@ export default function CheckoutPage({
     <AppShell {...appShellProps}>
       <div className="mb-3 flex flex-col gap-2 md:flex-row md:items-center md:justify-between lg:mb-4">
         <PageTitle title="สรุปบิล / Checkout" subtitle="ตรวจรายการ เลือกสถานะ แล้วบันทึกบิล" compact dense />
-        <div className="grid gap-2 sm:grid-cols-[auto_auto] sm:items-center">
-          <label className="flex h-10 items-center gap-2 rounded-xl bg-white px-3 py-2 text-xs font-bold text-[#777] shadow-sm">
-            <CalendarDays size={15} className="text-[#96342F]" />
-            <span>วันที่บิล</span>
-            <input
-              type="date"
-              value={checkoutDate}
-              onChange={(event) => onCheckoutDateChange(event.target.value)}
-              className="min-w-0 bg-transparent text-xs font-black text-[#222] outline-none"
-            />
-          </label>
+        <div className="flex min-w-0 flex-wrap items-center gap-2 md:justify-end">
+          <div className="flex min-w-0 items-center gap-2">
+            <Button type="button" variant="outline" onClick={onBackToProducts} disabled={orderSaving} className="h-10 shrink-0 rounded-xl bg-white px-2 text-xs font-black text-[#96342F] shadow-sm sm:px-3" aria-label="กลับไปเลือกสินค้า">
+              <ArrowLeft size={16} className="mr-1.5" />กลับ
+            </Button>
+            <label className="flex h-10 min-w-0 items-center gap-2 rounded-xl bg-white px-3 py-2 text-xs font-bold text-[#777] shadow-sm">
+              <CalendarDays size={15} className="shrink-0 text-[#96342F]" />
+              <span className="shrink-0">วันที่บิล</span>
+              <input
+                type="date"
+                value={checkoutDate}
+                onChange={(event) => onCheckoutDateChange(event.target.value)}
+                className="min-w-0 bg-transparent text-xs font-black text-[#222] outline-none"
+              />
+            </label>
+          </div>
           <div className="rounded-xl bg-white px-3 py-2 text-xs font-bold text-[#777] shadow-sm">
             เลขที่บิล: <span className="text-[#222]">{orderId}</span>
           </div>

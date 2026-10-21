@@ -59,7 +59,8 @@ await page.route("**/__order-card-test", (route) => route.fulfill({ contentType:
       sheetSyncStatus:'synced', ...fixture};
     if(completed && index===1) Object.assign(order,{paymentStatus:'paid',deliveryStatus:'delivered',orderStatus:'completed'});
     const record=(action)=>(value)=>window.calls.push([action, typeof value==='object'?value.orderId:value]);
-    return React.createElement(OrderCard,{key:order.orderId, order, mergedBill:fixture.mergedBill,
+    const mergedBill=fixture.mergedBill && {...fixture.mergedBill,lines:[{sourceOrderId:order.orderId}]};
+    return React.createElement(OrderCard,{key:order.orderId, order, mergedBill, mergedBills:mergedBill?[mergedBill]:[],
       canManageMergedBills:fixture.canManageMergedBills ?? true, synced:isOrderSynced(order), receiptBusy:fixture.receiptBusy,
       renderStatusBadge:(value,compact)=>React.createElement(StatusBadge,{value,compact}),
       renderSyncBadge:(value)=>React.createElement(OrderSyncBadge,{order:value}),

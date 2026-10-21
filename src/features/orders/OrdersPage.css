@@ -172,6 +172,56 @@
 .orders-table-shell :focus-visible,
 .orders-view-switch :focus-visible { outline: 2px solid #96342f; outline-offset: -2px; }
 
+@media (max-width: 767px) {
+  .orders-table { min-width: 870px; font-size: 11px; }
+  .orders-table col:nth-child(1) { width: 120px !important; }
+  .orders-table col:nth-child(2) { width: 180px !important; }
+  .orders-table col:nth-child(3) { width: 92px !important; }
+  .orders-table col:nth-child(4) { width: 170px !important; }
+  .orders-table col:nth-child(5) { width: 120px !important; }
+  .orders-table col:nth-child(6) { width: 110px !important; }
+  .orders-table col:nth-child(7) { width: 78px !important; }
+
+  .orders-table th,
+  .orders-table td { padding-inline: 7px; }
+  .orders-table thead th { padding-block: 9px; font-size: 10px; }
+  .orders-table tbody tr,
+  .orders-table tbody th,
+  .orders-table tbody td { height: 68px; }
+  .orders-table tbody th,
+  .orders-table tbody td { padding-block: 2px; }
+  .orders-table__cell-content { max-height: 63px; }
+  .orders-table__bill-link {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 10px;
+    line-height: 1.25;
+    letter-spacing: -0.15px;
+  }
+  .orders-table tbody tr > :first-child { z-index: 3; background: var(--row-background); }
+  .orders-table thead th:first-child { z-index: 5; }
+  .orders-table tr > :last-child {
+    position: sticky;
+    right: 0;
+    z-index: 4;
+    box-shadow: -1px 0 #eee5e2;
+  }
+  .orders-table tbody tr > :last-child { background: var(--row-background); }
+  .orders-table thead tr > :last-child { z-index: 6; box-shadow: -1px 0 #ffffff38; }
+  .orders-table td.orders-table__money { font-size: 11px; }
+  .orders-table td > .orders-table__cell-content > span { padding: 2px 6px; font-size: 9px; }
+  .orders-table__muted { margin-top: 2px; font-size: 9px; }
+  .orders-table__merged-label { margin-top: 2px; font-size: 9px; }
+  .orders-table .orders-table__action { min-height: 26px; margin-top: 3px; padding: 2px 5px; font-size: 10px; }
+  .orders-table__documents { display: grid; grid-template-columns: repeat(2, 30px); gap: 3px; }
+  .orders-table .orders-table__icon-button { width: 30px; height: 30px; border-radius: 8px; }
+  .orders-table__icon-button svg { width: 11px; height: 11px; }
+  .orders-table__action svg { width: 13px; height: 13px; }
+  .orders-table tbody tr > :last-child > .orders-table__cell-content { max-height: none; overflow: visible; }
+}
+
 @media (min-width: 1024px) {
   .orders-tracking-layout { grid-template-columns: 320px minmax(0, 1fr); gap: 20px 24px; }
   .orders-tracking-layout__controls { grid-column: 2; }
